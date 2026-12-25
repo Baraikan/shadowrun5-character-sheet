@@ -7910,3 +7910,190 @@ textarea::placeholder {
     padding-left: 20px;
   }
 }
+
+/* Overview: click-to-roll dice pools and the contextual dice-roll header. */
+@media screen {
+  .overview-roll-help {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 9px 12px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    background: rgba(var(--accent-rgb), 0.055);
+    border: 1px solid rgba(var(--accent-rgb), 0.18);
+    border-radius: 9px;
+  }
+
+  .overview-roll-help > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--acid);
+  }
+
+  .overview-roll-help strong {
+    color: var(--text);
+  }
+
+  .stat-tile-roll {
+    display: block;
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .stat-tile-roll .stat-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .stat-tile-roll .stat-value,
+  .stat-tile-roll .stat-note {
+    display: block;
+  }
+
+  .stat-tile-roll:hover {
+    border-color: rgba(var(--accent-rgb), 0.52);
+  }
+
+  .stat-tile-roll:hover .stat-roll-mark,
+  .overview-skill-row:hover .overview-roll-mark,
+  .overview-loadout-item:hover .overview-roll-mark,
+  .derived-row-roll:hover .overview-roll-mark {
+    color: var(--acid);
+  }
+
+  .stat-roll-mark,
+  .overview-roll-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    color: var(--dim);
+  }
+
+  .stat-roll-mark svg,
+  .overview-roll-mark svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .overview-skill-row .overview-roll-mark {
+    margin-left: 2px;
+    align-self: center;
+  }
+
+  .derived-row-roll {
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    appearance: none;
+    background: transparent;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 0;
+  }
+
+  .derived-row-roll:hover .derived-roll-value strong {
+    color: var(--acid);
+  }
+
+  .derived-roll-value {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .derived-roll-value .overview-roll-mark {
+    align-self: center;
+  }
+
+  .dice-context {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 14px;
+    padding: 12px 13px;
+    background: rgba(var(--accent-rgb), 0.075);
+    border: 1px solid rgba(var(--accent-rgb), 0.3);
+    border-radius: 10px;
+  }
+
+  .dice-context-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .dice-context-copy .micro {
+    color: var(--acid);
+  }
+
+  .dice-context-copy strong {
+    font-family: var(--display);
+    font-size: 21px;
+    line-height: 1.12;
+  }
+
+  .dice-context-copy small {
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+
+  .dice-context-note {
+    color: var(--dim);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .dice-context > .badge {
+    flex: none;
+    align-self: flex-start;
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .overview-roll-help {
+    font-size: var(--text-xs);
+  }
+
+  .dice-context {
+    flex-direction: column;
+  }
+
+  .dice-context > .badge {
+    align-self: flex-start;
+  }
+}
+
+@media print {
+  .overview-roll-help,
+  .overview-roll-mark,
+  .stat-roll-mark {
+    display: none !important;
+  }
+
+  .stat-tile-roll,
+  .derived-row-roll {
+    width: 100%;
+    text-align: left;
+    appearance: none;
+  }
+}

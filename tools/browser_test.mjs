@@ -355,6 +355,75 @@ async function testFlow() {
   await click('.modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'dice modal closed');
 
+  // --- Overview: click-to-roll skills, weapons, defense and initiative ---
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  const readDiceContextModal = async () => evaluate(`(() => {
+    const modal = document.querySelector('.dice-modal');
+    const ctx = modal?.querySelector('.dice-context');
+    return { micro: ctx?.querySelector('.micro')?.textContent.trim() || '', context: ctx?.querySelector('.dice-context-copy strong')?.textContent.trim() || '', detail: ctx?.querySelector('.dice-context-copy small')?.textContent.trim() || '', note: ctx?.querySelector('.dice-context-note')?.textContent.trim() || '', badge: ctx?.querySelector('.badge')?.textContent.trim() || '', contextKind: ctx?.dataset.diceContext || '', pool: document.getElementById('dicePool')?.value || '', edge: document.getElementById('diceEdge')?.checked ?? null, dice: [...document.querySelectorAll('.dice-values .die')].map(node => node.textContent.trim()), stats: [...document.querySelectorAll('.dice-stat strong')].map(node => node.textContent.trim()), actionText: modal?.querySelector('.dice-actions [data-action="roll-dice"]')?.textContent.trim() || '', edgeExists: Boolean(document.getElementById('diceEdge')) };
+  })()`);
+  const overviewSkillRollData = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Скрытность');
+    return { action: row?.dataset.action || '', kind: row?.dataset.rollKind || '', pool: row?.dataset.rollPool || '', label: row?.dataset.rollLabel || '', detail: row?.dataset.rollDetail || '', note: row?.dataset.rollNote || '', aria: row?.getAttribute('aria-label') || '', displayed: row?.querySelector('.overview-skill-pool strong')?.textContent.trim() || '' };
+  })()`);
+  check('Строка навыка на обзоре размечена как бросок: Скрытность показывает 11к6 и специализацию в пояснении', overviewSkillRollData.action === 'roll-pool' && overviewSkillRollData.kind === 'skill' && overviewSkillRollData.pool === '11' && overviewSkillRollData.displayed === '11' && overviewSkillRollData.label === 'Скрытность' && overviewSkillRollData.detail.includes('Ловкость 5 + рейтинг 6') && overviewSkillRollData.note.includes('Городская среда') && overviewSkillRollData.aria.includes('11к6'), JSON.stringify(overviewSkillRollData));
+  await evaluate(`(() => { const row = [...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Скрытность'); window.__origRandom = Math.random; Math.random = () => 0.9; row.click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from skill');
+  const skillRollModal = await readDiceContextModal();
+  check('Клик по навыку «Скрытность» сразу бросает 11 кубиков и показывает результат в контекстном броскомоде', skillRollModal.context === 'Скрытность' && skillRollModal.detail.includes('Ловкость 5 + рейтинг 6') && skillRollModal.note.includes('Городская среда') && skillRollModal.badge === 'Навык' && skillRollModal.contextKind === 'skill' && skillRollModal.pool === '11' && skillRollModal.edge === false && skillRollModal.dice.length === 11 && JSON.stringify(skillRollModal.stats) === JSON.stringify(['11', '0', '11']), JSON.stringify(skillRollModal));
+  await screenshot('86-overview-roll-skill.png');
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context skill roll closed');
+
+  const overviewWeaponRollData = await evaluate(`(() => {
+    const item = [...document.querySelectorAll('.overview-loadout-item')].find(node => node.querySelector('.overview-loadout-main strong')?.textContent.trim() === 'Арес Лайт Фаер 75');
+    return { action: item?.dataset.action || '', kind: item?.dataset.rollKind || '', pool: item?.dataset.rollPool || '', label: item?.dataset.rollLabel || '', detail: item?.dataset.rollDetail || '', note: item?.dataset.rollNote || '', displayed: item?.querySelector('.overview-weapon-pool strong')?.textContent.trim() || '', aria: item?.getAttribute('aria-label') || '' };
+  })()`);
+  check('Карточка оружия на обзоре несёт пул атаки и пояснение, а не только переход в снаряжение', overviewWeaponRollData.action === 'roll-pool' && overviewWeaponRollData.kind === 'weapon' && overviewWeaponRollData.pool === '9' && overviewWeaponRollData.displayed === '9к6' && overviewWeaponRollData.label.includes('Арес Лайт Фаер 75') && overviewWeaponRollData.detail.includes('Ловкость 5 + Пистолеты 4') && overviewWeaponRollData.note.includes('Лёгкие пистолеты') && overviewWeaponRollData.aria.includes('9к6'), JSON.stringify(overviewWeaponRollData));
+  await evaluate("([...document.querySelectorAll('.overview-loadout-item')].find(node => node.querySelector('.overview-loadout-main strong')?.textContent.trim() === 'Арес Лайт Фаер 75')).click()");
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from weapon');
+  const weaponRollModal = await readDiceContextModal();
+  check('Клик по оружию сразу бросает атаку с навыком и специализацией', weaponRollModal.context.includes('Арес Лайт Фаер 75') && weaponRollModal.badge === 'Оружие' && weaponRollModal.contextKind === 'weapon' && weaponRollModal.pool === '9' && weaponRollModal.dice.length === 9 && weaponRollModal.detail.includes('Пистолеты 4') && weaponRollModal.note.includes('Лёгкие пистолеты') && weaponRollModal.edge === false, JSON.stringify(weaponRollModal));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context weapon roll closed');
+
+  const overviewRollEntries = await evaluate(`(() => {
+    const tiles = [...document.querySelectorAll('.stat-tile-roll')].map(tile => ({ label: tile.querySelector('.stat-label')?.textContent.trim() || '', action: tile.dataset.action || '', pool: tile.dataset.rollPool || '', kind: tile.dataset.rollKind || '', mode: tile.dataset.rollMode || '', base: tile.dataset.rollBase || '', value: tile.querySelector('.stat-value')?.textContent.trim() || '' }));
+    const rows = [...document.querySelectorAll('.derived-row-roll')].map(row => ({ label: row.querySelector('span')?.textContent.trim() || '', action: row.dataset.action || '', pool: row.dataset.rollPool || '', kind: row.dataset.rollKind || '', value: row.querySelector('strong')?.textContent.trim() || '' }));
+    return { tiles, rows, help: document.querySelector('.overview-roll-help')?.textContent.replace(/\\s+/g, ' ').trim() || '', skillRolls: document.querySelectorAll('.overview-skill-row[data-action="roll-pool"]').length, allSkills: document.querySelectorAll('.overview-skill-row').length };
+  })()`);
+  const rollTile = label => overviewRollEntries.tiles.find(tile => tile.label === label);
+  const rollRow = label => overviewRollEntries.rows.find(row => row.label === label);
+  const dodgeTile = rollTile('Уклонение');
+  const soakTile = rollTile('Сопротивление урону');
+  const initiativeTile = rollTile('Инициатива');
+  const composureRow = rollRow('Самоконтроль');
+  const memoryRow = rollRow('Память');
+  check('На обзоре кликабельны все навыки, оружие, защита, инициатива, самоконтроль и память — с подсказкой', overviewRollEntries.help.includes('Кубики по клику') && overviewRollEntries.skillRolls === overviewRollEntries.allSkills && overviewRollEntries.allSkills === 13 && dodgeTile?.action === 'roll-pool' && soakTile?.action === 'roll-pool' && initiativeTile?.action === 'roll-pool' && dodgeTile.kind === 'defense' && soakTile.kind === 'defense' && dodgeTile.pool === dodgeTile.value && soakTile.pool === soakTile.value && initiativeTile.mode === 'initiative' && Number(initiativeTile.base) > 0 && Number(initiativeTile.pool) > 0 && composureRow?.action === 'roll-pool' && memoryRow?.action === 'roll-pool' && parseInt(composureRow.value, 10) === Number(composureRow.pool) && parseInt(memoryRow.value, 10) === Number(memoryRow.pool), JSON.stringify(overviewRollEntries));
+
+  await evaluate("([...document.querySelectorAll('.stat-tile-roll')].find(tile => tile.querySelector('.stat-label')?.textContent.trim() === 'Уклонение')).click()");
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from dodge');
+  const dodgeRollModal = await readDiceContextModal();
+  check('Клик по плитке «Уклонение» бросает защитный пул с формулой Реакция + Интуиция', dodgeRollModal.context === 'Уклонение' && dodgeRollModal.badge === 'Защита' && dodgeRollModal.contextKind === 'defense' && dodgeRollModal.pool === dodgeTile.pool && dodgeRollModal.dice.length === Number(dodgeTile.pool) && dodgeRollModal.detail.includes('Реакция') && dodgeRollModal.detail.includes('Интуиция'), JSON.stringify(dodgeRollModal));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context dodge roll closed');
+
+  await evaluate("([...document.querySelectorAll('.derived-row-roll')].find(row => row.querySelector('span')?.textContent.trim() === 'Память')).click()");
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from memory');
+  const memoryRollModal = await readDiceContextModal();
+  check('Клик по строке «Память» бросает пул Логика + Воля', memoryRollModal.context === 'Память' && memoryRollModal.badge === 'Защита' && memoryRollModal.pool === memoryRow.pool && memoryRollModal.dice.length === Number(memoryRow.pool) && memoryRollModal.detail.includes('Логика') && memoryRollModal.detail.includes('Воля'), JSON.stringify(memoryRollModal));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context memory roll closed');
+
+  await evaluate(`(() => { const tile = [...document.querySelectorAll('.stat-tile-roll')].find(node => node.querySelector('.stat-label')?.textContent.trim() === 'Инициатива'); window.__origRandom = Math.random; Math.random = () => 0.9; tile.click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from initiative');
+  const initiativeRollModal = await readDiceContextModal();
+  const initiativeSum = Number(initiativeTile.pool) * 6;
+  const initiativeTotal = Number(initiativeTile.base) + initiativeSum;
+  check('Клик по инициативе складывает базу и кубики, а не считает успехи как обычный пул', initiativeRollModal.context === 'Инициатива' && initiativeRollModal.micro === 'Инициатива' && initiativeRollModal.badge === 'Инициатива' && initiativeRollModal.contextKind === 'initiative' && initiativeRollModal.pool === initiativeTile.pool && initiativeRollModal.dice.length === Number(initiativeTile.pool) && initiativeRollModal.dice.every(value => value === '6') && JSON.stringify(initiativeRollModal.stats) === JSON.stringify([String(initiativeTotal), String(Number(initiativeTile.base)), `+${initiativeSum}`]) && initiativeRollModal.actionText === 'Бросить инициативу' && !initiativeRollModal.edgeExists, JSON.stringify({ initiativeTile, initiativeRollModal, expected: [String(initiativeTotal), String(Number(initiativeTile.base)), `+${initiativeSum}`] }));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context initiative roll closed');
+
   // --- Skills: picker + add + rating ---
   await click('#mainNav [data-nav="skills"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills view');

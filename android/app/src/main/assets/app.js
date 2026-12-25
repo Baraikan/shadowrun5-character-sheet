@@ -2510,6 +2510,33 @@
     </button>`;
   }
 
+  function overviewRollAttrs({ pool, label, detail = '', note = '', kind = 'pool', mode = 'pool', base = '' }) {
+    const attrs = [
+      'data-action="roll-pool"',
+      `data-roll-kind="${esc(kind)}"`,
+      `data-roll-mode="${esc(mode)}"`,
+      `data-roll-pool="${esc(pool)}"`,
+      `data-roll-label="${esc(label)}"`,
+      `data-roll-detail="${esc(detail)}"`,
+    ];
+    if (note) attrs.push(`data-roll-note="${esc(note)}"`);
+    if (base !== '') attrs.push(`data-roll-base="${esc(base)}"`);
+    return attrs.join(' ');
+  }
+
+  function overviewRollHelpHtml() {
+    return `<div class="overview-roll-help">${icon('dice')}<span><strong>Кубики по клику.</strong> Нажмите на навык, оружие, инициативу, уклонение, сопротивление урону, самоконтроль или память — кубики бросятся сразу.</span></div>`;
+  }
+
+  function rollableStatTileHtml({ label, valueHtml, noteHtml, pool, detail, kind = 'defense', mode = 'pool', base = '', extraClass = '', ariaLabel = '' }) {
+    const attrs = overviewRollAttrs({ pool, label, detail, kind, mode, base });
+    return `<button class="stat-tile stat-tile-roll${extraClass ? ` ${extraClass}` : ''}" type="button" ${attrs} aria-label="${esc(ariaLabel || `Бросить ${label}: ${fmt(pool)}к6`)}">
+      <span class="stat-label">${esc(label)}<span class="stat-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+      <span class="stat-value">${valueHtml}</span>
+      <span class="stat-note">${noteHtml}</span>
+    </button>`;
+  }
+
   // -----------------------------------------------------------------------
   // Overview
   // -----------------------------------------------------------------------
@@ -2519,10 +2546,14 @@
     const weaponsHtml = ch.weapons.length
       ? `<div class="overview-loadout-list">${ch.weapons.map(weapon => {
           const pool = weaponDicePool(weapon);
-          return `<button class="overview-loadout-item" type="button" data-nav="gear">
+          const skillSpec = pool.hasSpec ? String(pool.skill?.spec || '').trim() : '';
+          const detail = `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)}${pool.wound ? ` − раны ${pool.wound}` : ''}`;
+          const note = skillSpec ? `Специализация «${skillSpec}»: добавьте +2 к пулу, если применима.` : '';
+          const rollAttrs = overviewRollAttrs({ pool: pool.pool, label: `Атака: ${weapon.name}`, detail, note, kind: 'weapon' });
+          return `<button class="overview-loadout-item" type="button" ${rollAttrs} aria-label="${esc(`Бросить атаку «${weapon.name}»: ${pool.pool}к6`)}" title="Бросить атаку: ${pool.pool}к6">
           <div class="overview-loadout-main"><strong>${esc(weapon.name)}</strong><small>${esc(weapon.group || 'Оружие')}${(weapon.mods || []).length ? ` · модификаций: ${weapon.mods.length}` : ''}</small></div>
           <div class="stat-chips">${statChips(weapon.stats || [], 5)}</div>
-          <div class="overview-weapon-pool"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}</div>
+          <div class="overview-weapon-pool"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></div>
           ${weapon.note ? `<p class="overview-loadout-note">${esc(weapon.note)}</p>` : ''}
         </button>`;
         }).join('')}</div>`
@@ -2535,8 +2566,8 @@
         </button>`).join('')}</div>`
       : emptyState('armor', 'Броня не надета', ch.armor.length ? 'На вкладке «Снаряжение» отметьте нужную броню кнопкой «Надето».' : 'Добавьте броню на вкладке «Снаряжение» и отметьте её надетой.', '');
     return `<div class="overview-loadout-grid mt-16">
-      <section class="panel"><div class="panel-head"><div><h2>Оружие <span class="badge">${ch.weapons.length}</span></h2><p>Что у персонажа в руках и под рукой. Нажмите на позицию, чтобы открыть снаряжение.</p></div></div><div class="panel-body">${weaponsHtml}</div></section>
-      <section class="panel"><div class="panel-head"><div><h2>Броня надета <span class="badge">${equippedArmor.length}</span></h2><p>Только отмеченные надетые вещи. Их рейтинг уже сложён в броне выше.</p></div></div><div class="panel-body">${armorHtml}</div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Оружие <span class="badge">${ch.weapons.length}</span></h2><p>Нажмите на оружие, чтобы бросить атаку. Модификации и замена — на вкладке «Снаряжение».</p></div><button class="btn btn-sm" type="button" data-nav="gear">Снаряжение</button></div><div class="panel-body">${weaponsHtml}</div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Броня надета <span class="badge">${equippedArmor.length}</span></h2><p>Только отмеченные надетые вещи. Их рейтинг уже сложён в броне выше. Нажмите на броню, чтобы открыть «Снаряжение».</p></div></div><div class="panel-body">${armorHtml}</div></section>
     </div>`;
   }
 
@@ -2548,20 +2579,24 @@
     const rows = ch.skills.map(skill => {
       const groupRating = skillGroupRatingFor(skill);
       const effective = Math.max(num(skill.rating), groupRating);
-      const pool = Math.max(0, skillAttributeValue(skill) + effective - d.woundPenalty);
+      const attributeValue = skillAttributeValue(skill);
+      const pool = Math.max(0, attributeValue + effective - d.woundPenalty);
       const hasSpec = Boolean((skill.spec || '').trim());
-      return { skill, pool, hasSpec, attr: attrLabelForSkill(skill) };
+      const attr = attrLabelForSkill(skill);
+      const detail = `${attr} ${fmt(attributeValue)} + рейтинг ${fmt(effective)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`;
+      const note = hasSpec ? `Специализация «${skill.spec}»: добавьте +2 к пулу, если проверка подходит.` : '';
+      return { skill, pool, hasSpec, attr, detail, note };
     }).sort((left, right) => right.pool - left.pool || String(left.skill.name).localeCompare(String(right.skill.name), 'ru'));
     return `<section class="panel mt-16 overview-skills-panel">
       <div class="panel-head">
-        <div><h2>Навыки в игре <span class="badge">${rows.length}</span></h2><p>Сколько кубиков кинуть: атрибут + рейтинг${d.woundPenalty ? ` − ${d.woundPenalty} за раны` : ''}. Специализация показана отдельным «+2».</p></div>
+        <div><h2>Навыки в игре <span class="badge">${rows.length}</span></h2><p>Нажмите на навык, чтобы бросить пул: атрибут + рейтинг${d.woundPenalty ? ` − ${d.woundPenalty} за раны` : ''}. Специализация показана отдельным «+2».</p></div>
         <button class="btn btn-sm" type="button" data-nav="skills">Все навыки</button>
       </div>
       <div class="panel-body">
         <div class="overview-skill-grid">
-          ${rows.map(row => `<button class="overview-skill-row" type="button" data-nav="skills">
+          ${rows.map(row => `<button class="overview-skill-row" type="button" ${overviewRollAttrs({ pool: row.pool, label: row.skill.name, detail: row.detail, note: row.note, kind: 'skill' })} aria-label="${esc(`Бросить навык «${row.skill.name}»: ${row.pool}к6`)}" title="Бросить ${row.pool}к6">
             <span class="overview-skill-name"><strong>${esc(row.skill.name)}</strong><small>${esc(row.attr)}${row.skill.spec ? ` · ${esc(row.skill.spec)}` : ''}</small></span>
-            <span class="overview-skill-pool"><strong>${row.pool}</strong><small>к6</small>${row.hasSpec ? `<span class="overview-spec-bonus">+2</span>` : ''}</span>
+            <span class="overview-skill-pool"><strong>${row.pool}</strong><small>к6</small>${row.hasSpec ? `<span class="overview-spec-bonus">+2</span>` : ''}<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
           </button>`).join('')}
         </div>
       </div>
@@ -2622,27 +2657,37 @@
         </div>
       </section>
       ${warningBox(warnings)}
+      ${overviewRollHelpHtml()}
       <div class="stat-grid">
-        <div class="stat-tile is-accent">
-          <div class="stat-label">Инициатива</div>
-          <div class="stat-value">${d.initiative} + ${d.initiativeDice}к6</div>
-          <div class="stat-note">Реакция ${fmt(d.attrs.reaction)} + Интуиция ${fmt(d.attrs.intuition)}${d.woundPenalty ? ` · раны −${d.woundPenalty}` : ''}</div>
-        </div>
+        ${rollableStatTileHtml({
+          label: 'Инициатива',
+          valueHtml: `${d.initiative} + ${d.initiativeDice}к6`,
+          noteHtml: `Реакция ${fmt(d.attrs.reaction)} + Интуиция ${fmt(d.attrs.intuition)}${d.woundPenalty ? ` · раны −${d.woundPenalty}` : ''}`,
+          pool: d.initiativeDice, kind: 'initiative', mode: 'initiative', base: d.initiative, extraClass: 'is-accent',
+          detail: `База ${fmt(d.initiative)} + ${fmt(d.initiativeDice)}к6: Реакция ${fmt(d.attrs.reaction)} + Интуиция ${fmt(d.attrs.intuition)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}${num(d.adjustments.initiative) || num(d.adjustments.initiativeDice) ? '; учтены ручные поправки' : ''}`,
+          ariaLabel: `Бросить инициативу: ${d.initiative} + ${d.initiativeDice}к6`,
+        })}
         <div class="stat-tile">
           <div class="stat-label">Сущность</div>
           <div class="stat-value">${fmt(d.essence, 1)}</div>
           <div class="stat-note">Занято ${fmt(d.usedEssence, 2)} из 6</div>
         </div>
-        <div class="stat-tile">
-          <div class="stat-label">Сопротивление урону</div>
-          <div class="stat-value">${fmt(d.soak)}</div>
-          <div class="stat-note">Тело ${fmt(d.attrs.body)} + броня ${fmt(d.armor)}${d.woundPenalty ? ` · раны −${d.woundPenalty}` : ''}</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">Уклонение</div>
-          <div class="stat-value">${fmt(d.dodge)}</div>
-          <div class="stat-note">Реакция ${fmt(d.attrs.reaction)} + Интуиция ${fmt(d.attrs.intuition)}${d.woundPenalty ? ` · раны −${d.woundPenalty}` : ''}</div>
-        </div>
+        ${rollableStatTileHtml({
+          label: 'Сопротивление урону',
+          valueHtml: fmt(d.soak),
+          noteHtml: `Тело ${fmt(d.attrs.body)} + броня ${fmt(d.armor)}${d.woundPenalty ? ` · раны −${d.woundPenalty}` : ''}`,
+          pool: d.soak, kind: 'defense',
+          detail: `Тело ${fmt(d.attrs.body)} + броня ${fmt(d.armor)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`,
+          ariaLabel: `Бросить сопротивление урону: ${fmt(d.soak)}к6`,
+        })}
+        ${rollableStatTileHtml({
+          label: 'Уклонение',
+          valueHtml: fmt(d.dodge),
+          noteHtml: `Реакция ${fmt(d.attrs.reaction)} + Интуиция ${fmt(d.attrs.intuition)}${d.woundPenalty ? ` · раны −${d.woundPenalty}` : ''}`,
+          pool: d.dodge, kind: 'defense',
+          detail: `Реакция ${fmt(d.attrs.reaction)} + Интуиция ${fmt(d.attrs.intuition)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`,
+          ariaLabel: `Бросить уклонение: ${fmt(d.dodge)}к6`,
+        })}
         <div class="stat-tile" title="${['pointbuy', 'life'].includes(getCreation().method) ? 'Текущие и заработанные нюйены; покупка снаряжения за Карму уже учтена в реестре' : 'Остаток: стартовые нюйены + заработанные в игре − расходы на снаряжение'}">
           <div class="stat-label">${['pointbuy', 'life'].includes(getCreation().method) ? 'Нюйены · на руках' : 'Нюйены · остаток'}</div>
           <div class="stat-value">${fmt(d.availableNuyen)} <small style="font-size:14px;font-family:var(--body);color:var(--muted)">¥</small></div>
@@ -2693,8 +2738,14 @@
             <div class="derived-list">
               <div class="derived-row"><span>Бросок инициативы</span><strong>${d.initiative} + ${d.initiativeDice}к6</strong></div>
               <div class="derived-row"><span>Кубик инициативы</span><strong>${d.initiativeDice > 1 ? `1к6 + ${d.initiativeDice - 1}к6` : '1к6'}</strong></div>
-            <div class="derived-row"><span>Самоконтроль</span><strong>${fmt(d.composure)} <small>(Харизма + Сила Воли${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''})</small></strong></div>
-            <div class="derived-row"><span>Память</span><strong>${fmt(d.memory)} <small>(Логика + Сила Воли${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''})</small></strong></div>
+            <button class="derived-row derived-row-roll" type="button" ${overviewRollAttrs({ pool: d.composure, label: 'Самоконтроль', detail: `Харизма ${fmt(d.attrs.charisma)} + Воля ${fmt(d.attrs.willpower)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`, kind: 'defense' })} aria-label="Бросить самоконтроль: ${fmt(d.composure)}к6" title="Бросить ${fmt(d.composure)}к6">
+              <span>Самоконтроль</span>
+              <span class="derived-roll-value"><strong>${fmt(d.composure)} <small>(Харизма + Сила Воли${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''})</small></strong><span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+            </button>
+            <button class="derived-row derived-row-roll" type="button" ${overviewRollAttrs({ pool: d.memory, label: 'Память', detail: `Логика ${fmt(d.attrs.logic)} + Воля ${fmt(d.attrs.willpower)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`, kind: 'defense' })} aria-label="Бросить память: ${fmt(d.memory)}к6" title="Бросить ${fmt(d.memory)}к6">
+              <span>Память</span>
+              <span class="derived-roll-value"><strong>${fmt(d.memory)} <small>(Логика + Сила Воли${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''})</small></strong><span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+            </button>
               <div class="derived-row"><span>Поднятие тяжестей</span><strong>${fmt(d.lift)} кг <small>· над головой ${fmt(d.overheadLift)} кг</small></strong></div>
               <div class="derived-row"><span>Переноска</span><strong>${fmt(d.carry)} кг</strong></div>
               <div class="derived-row"><span>Скорость</span><strong>Шаг ${fmt(d.walk)} м · Бег ${fmt(d.run)} м · Спринт +${fmt(d.sprintPerSuccess)} м/успех</strong></div>
@@ -5717,16 +5768,50 @@
     const poolInput = document.getElementById('dicePool');
     const edgeInput = document.getElementById('diceEdge');
     const pool = clamp(int(poolInput?.value, state.ui.dicePool || 6), 1, 100);
-    const edge = Boolean(edgeInput?.checked);
+    const edge = edgeInput ? Boolean(edgeInput.checked) : Boolean(diceModalState?.edge);
     state.ui.dicePool = pool;
-    state.ui.diceEdge = edge;
+    if (edgeInput) state.ui.diceEdge = edge;
     saveState();
     return { pool, edge };
+  }
+
+  function initiativeDiceResultHtml(s) {
+    if (!s || !s.rolled) return '<p class="save-note">Пока не брошено. Нажмите «Бросить инициативу».</p>';
+    const rolls = s.rolls || [];
+    const sum = rolls.reduce((total, die) => total + die.value, 0);
+    const total = num(s.base) + sum;
+    const diceHtml = rolls.map(die => `<span class="die die-initiative" title="Кубик инициативы">${die.value}</span>`).join('');
+    return `<div class="dice-results initiative-results">
+      <div class="dice-summary">
+        <div class="dice-stat"><strong>${fmt(total)}</strong><span>инициатива</span></div>
+        <div class="dice-stat"><strong>${fmt(s.base)}</strong><span>база</span></div>
+        <div class="dice-stat"><strong>+${fmt(sum)}</strong><span>на кубиках</span></div>
+      </div>
+      <div class="dice-values" aria-label="Кубики инициативы">${diceHtml}</div>
+      <div class="dice-status"><span class="badge acid">Бросок инициативы</span><span class="badge">${fmt(s.base)} + ${fmt(sum)} = ${fmt(total)}</span></div>
+      <p class="save-note">Инициатива — база (Реакция + Интуиция и поправки) плюс сумма кубиков. Успехи и глюки для неё не считаются.</p>
+    </div>`;
+  }
+
+  function diceContextHtml(s) {
+    const c = s.context;
+    if (!c) return '';
+    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива' };
+    return `<div class="dice-context" data-dice-context="${esc(c.kind || 'pool')}">
+      <div class="dice-context-copy">
+        <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : 'Бросок с обзора'}</span>
+        <strong>${esc(c.label || 'Бросок')}</strong>
+        ${c.detail ? `<small>${esc(c.detail)}</small>` : ''}
+        ${c.note ? `<span class="dice-context-note">${esc(c.note)}</span>` : ''}
+      </div>
+      <span class="badge acid">${esc(kindLabels[c.kind] || 'Бросок')}</span>
+    </div>`;
   }
 
   function diceResultHtml() {
     const s = diceModalState;
     if (!s || !s.rolled) return '<p class="save-note">Пока не брошено. Нажмите «Бросить».</p>';
+    if (s.mode === 'initiative') return initiativeDiceResultHtml(s);
     const stats = diceStats(s.rolls || [], s.pool);
     const diceHtml = (s.rolls || []).map(die => {
       const classes = ['die'];
@@ -5753,26 +5838,33 @@
   function diceModalHtml() {
     const s = diceModalState;
     if (!s) return '';
+    const initiative = s.mode === 'initiative';
+    const intro = initiative
+      ? 'Инициатива: база + сумма выпавших кубиков. Успехи и глюки здесь не считаются.'
+      : s.context
+        ? 'Пул рассчитан по листу. Можно поправить количество кубиков, включить Грань или перебросить результат.'
+        : 'Свободный пул кубиков без привязки к навыкам. Укажите количество и бросьте. Успех — 5 или 6 на кубике.';
     return `<div class="modal-backdrop">
       <section class="modal modal-narrow dice-modal" role="dialog" aria-modal="true" aria-labelledby="diceModalTitle">
         <div class="modal-head">
-          <div><h2 id="diceModalTitle">Кубики Shadowrun</h2><p>Свободный пул кубиков без привязки к навыкам. Укажите количество и бросьте. Успех — 5 или 6 на кубике.</p></div>
+          <div><h2 id="diceModalTitle">Кубики Shadowrun</h2><p>${intro}</p></div>
           <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>
         </div>
         <div class="modal-content">
+          ${s.context ? diceContextHtml(s) : ''}
           <div class="dice-controls">
-            <label class="field"><span class="field-label">Количество кубиков</span><input class="input" id="dicePool" type="number" min="1" max="100" step="1" value="${esc(s.pool)}" aria-label="Количество кубиков"></label>
-            <label class="dice-edge-toggle"><input type="checkbox" id="diceEdge" ${s.edge ? 'checked' : ''}><span><strong>С Гранью: правило шести</strong><small>Каждая 6 приносит успех и перебрасывается; если снова 6 — ещё раз.</small></span></label>
+            <label class="field"><span class="field-label">${initiative ? 'Кубики инициативы' : 'Количество кубиков'}</span><input class="input" id="dicePool" type="number" min="1" max="100" step="1" value="${esc(s.pool)}" aria-label="${initiative ? 'Кубики инициативы' : 'Количество кубиков'}"></label>
+            ${initiative ? '' : `<label class="dice-edge-toggle"><input type="checkbox" id="diceEdge" ${s.edge ? 'checked' : ''}><span><strong>С Гранью: правило шести</strong><small>Каждая 6 приносит успех и перебрасывается; если снова 6 — ещё раз.</small></span></label>`}
           </div>
           <div class="dice-actions">
-            <button class="btn btn-primary" type="button" data-action="roll-dice">Бросить</button>
-            <button class="btn" type="button" data-action="reroll-failed" ${s.rolled ? '' : 'disabled'}>Перебросить неудачные</button>
-            <button class="btn" type="button" data-action="reroll-all">Перебросить всё</button>
+            <button class="btn btn-primary" type="button" data-action="roll-dice">${initiative ? 'Бросить инициативу' : 'Бросить'}</button>
+            ${initiative ? '' : `<button class="btn" type="button" data-action="reroll-failed" ${s.rolled ? '' : 'disabled'}>Перебросить неудачные</button>
+            <button class="btn" type="button" data-action="reroll-all">Перебросить всё</button>`}
           </div>
           <div id="diceResults">${diceResultHtml()}</div>
         </div>
         <div class="modal-footer">
-          <span class="save-note" style="margin-right:auto">Грань как ресурс здесь не списывается — это свободный калькулятор бросков.</span>
+          <span class="save-note" style="margin-right:auto">${initiative ? 'Кубики инициативы складываются; Грань как ресурс здесь не списывается.' : s.context ? 'Это бросок пула с обзора: ситуативные модификаторы и защита цели не учитываются.' : 'Грань как ресурс здесь не списывается — это свободный калькулятор бросков.'}</span>
           <button class="btn btn-primary" type="button" data-action="close-modal">Готово</button>
         </div>
       </section>
@@ -5791,15 +5883,46 @@
     if (rerollButton) rerollButton.disabled = !(diceModalState && diceModalState.rolled);
   }
 
-  function openDiceModal() {
+  function openDiceModal(options = null) {
+    const context = options && typeof options === 'object' ? options : null;
+    const mode = context?.mode === 'initiative' ? 'initiative' : 'pool';
+    const pool = clamp(int(context ? context.pool : state.ui.dicePool, 6), 1, 100);
+    const edge = context ? false : Boolean(state.ui.diceEdge);
+    if (context) {
+      state.ui.dicePool = pool;
+      state.ui.diceEdge = false;
+      saveState();
+    }
     diceModalState = {
-      pool: clamp(int(state.ui.dicePool, 6), 1, 100),
-      edge: Boolean(state.ui.diceEdge),
-      rolled: false,
-      rolls: [],
+      mode, pool, edge,
+      base: context ? num(context.base, 0) : 0,
+      context: context ? {
+        label: context.label || '', detail: context.detail || '',
+        note: context.note || '', kind: context.kind || 'pool',
+      } : null,
+      rolled: Boolean(context),
+      rolls: context ? diceRollPool(pool, edge) : [],
       rerolled: 0,
     };
     showModal(diceModalHtml());
+  }
+
+  function openOverviewDiceRoll(element) {
+    const pool = Math.max(0, int(element.dataset.rollPool, 0));
+    const label = element.dataset.rollLabel || 'Бросок с обзора';
+    if (pool <= 0) {
+      showToast(`Пул «${label}» — 0к6: сейчас бросать нечего. Проверьте навык, штрафы или снаряжение.`, 'info');
+      return;
+    }
+    openDiceModal({
+      mode: element.dataset.rollMode === 'initiative' ? 'initiative' : 'pool',
+      pool,
+      base: int(element.dataset.rollBase, 0),
+      label,
+      detail: element.dataset.rollDetail || '',
+      note: element.dataset.rollNote || '',
+      kind: element.dataset.rollKind || 'pool',
+    });
   }
 
   function rollDiceFresh() {
@@ -7222,6 +7345,9 @@
         break;
       case 'open-dice':
         openDiceModal();
+        break;
+      case 'roll-pool':
+        openOverviewDiceRoll(actionElement);
         break;
       case 'set-theme': {
         const theme = actionElement.dataset.themeValue === 'light' ? 'light' : 'dark';
