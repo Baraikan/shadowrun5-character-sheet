@@ -840,9 +840,22 @@ async function testFlow() {
   const lifeStart = await evaluate(`(() => {
     const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
     const budget = document.getElementById('lifeBudget');
-    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, youth: document.querySelectorAll('.life-option[data-life-stage="youth"]').length, education: document.querySelectorAll('.life-option[data-life-stage="education"]').length, career: document.querySelectorAll('.life-option[data-life-stage="career"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
+    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, countries: document.querySelectorAll('#lifeStage-nationality .life-country').length, russiaRegions: [...document.querySelectorAll('#lifeStage-nationality .life-country')].find(node => node.querySelector('.life-country-head strong')?.textContent.trim() === 'Россия')?.querySelectorAll('.life-option').length || 0, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, youth: document.querySelectorAll('.life-option[data-life-stage="youth"]').length, education: document.querySelectorAll('.life-option[data-life-stage="education"]').length, career: document.querySelectorAll('.life-option[data-life-stage="career"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
-  check('Модули Жизни: чистый лист с 750 Кармы и полным каталогом всех пяти этапов', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 20 && lifeStart.childhood === 7 && lifeStart.youth === 16 && lifeStart.education === 73 && lifeStart.career === 71 && lifeStart.stages === 5 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
+  check('Модули Жизни: чистый лист с 750 Кармы, 27 регионами (включая российские) и полным каталогом всех пяти этапов', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 27 && lifeStart.countries === 5 && lifeStart.russiaRegions === 7 && lifeStart.childhood === 7 && lifeStart.youth === 16 && lifeStart.education === 73 && lifeStart.career === 71 && lifeStart.stages === 5 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
+  await click('.life-option[data-life-option="nat-russia-moscow"]');
+  await sleep(180);
+  const russiaOrigin = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    const skill = name => c.skills.find(entry => entry.name === name)?.rating ?? null;
+    const knowledge = name => c.knowledge.find(entry => entry.name === name);
+    return { selected: document.querySelector('.life-option.is-selected')?.dataset.lifeOption || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', charisma: c.attributes.charisma, computers: skill('Компьютеры'), etiquette: skill('Этикет'), negotiation: skill('Переговоры'), intimidation: skill('Запугивание'), russian: knowledge('Русский'), moscow: knowledge('Москва'), history: knowledge('История'), country: knowledge('Россия'), quality: c.qualities.find(entry => entry.name === 'ГРЕшник'), secondary: document.querySelector('select[data-life-option="nat-russia-moscow"][data-life-choice-id="secondaryLanguage"]')?.value ?? null };
+  })()`);
+  check('Новое происхождение «Россия — Москва» даёт русский язык, историю, знание Москвы, навыки и ГРЕшник', russiaOrigin.selected === 'nat-russia-moscow' && russiaOrigin.spent === '15' && russiaOrigin.remaining === '735' && russiaOrigin.charisma === 2 && russiaOrigin.computers === 1 && russiaOrigin.etiquette === 1 && russiaOrigin.negotiation === 1 && russiaOrigin.intimidation === 1 && russiaOrigin.russian?.rating === 6 && russiaOrigin.russian?.spec === 'Родной язык' && russiaOrigin.moscow?.rating === 2 && russiaOrigin.history?.rating === 1 && russiaOrigin.country?.rating === 1 && russiaOrigin.quality?.karma === 5 && russiaOrigin.secondary === '', JSON.stringify(russiaOrigin));
+  await evaluate("document.querySelector('.life-option.is-selected[data-life-option=\"nat-russia-moscow\"]')?.scrollIntoView({ block: 'start' })");
+  await sleep(120);
+  await screenshot('80-russia-origin.png');
   await click('.life-option[data-life-option="nat-ucas-main"]');
   await sleep(180);
   const lifeNationality = await evaluate(`(() => {
@@ -1026,6 +1039,37 @@ async function testFlow() {
     return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', qualityCost: line?.dataset.pointbuyCost || '', title: line?.textContent.replace(/\\s+/g, ' ').trim() || '', stillThere: c.qualities.some(entry => entry.name === 'ГРЕшник') };
   })()`);
   check('Выкуп модульного недостатка «ГРЕшник» стоит 5 Кармы и учитывается в доборе', removedModuleQuality && lifeAfterBuyoff.spent === '380' && lifeAfterBuyoff.remaining === '370' && lifeAfterBuyoff.qualityCost === '5' && lifeAfterBuyoff.stillThere === false && lifeAfterBuyoff.title.includes('выкуп 5'), JSON.stringify(lifeAfterBuyoff));
+
+  // --- Random character generation in every creation method ---
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  const randomSamples = [];
+  for (const method of ['priority', 'sum10', 'pointbuy', 'life']) {
+    for (let sample = 0; sample < 2; sample += 1) {
+      await click('.sidebar-actions [data-action="new-character"]');
+      await waitFor("!!document.getElementById('newCharTitle')", `random modal ${method}`);
+      await click(`input[name="newCharacterMethod"][value="${method}"]`);
+      await click('[data-action="new-random"]');
+      await waitFor(`JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.creation.method === '${method}' && !!document.querySelector('.view-title')`, `random ${method}`);
+      await sleep(100);
+      const info = await evaluate(`(() => {
+        const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+        const points = { A: 4, B: 3, C: 2, D: 1, E: 0 };
+        const p = c.creation.priorities || {};
+        const values = Object.values(p);
+        const buy = document.getElementById('pointBuyBudget');
+        const life = document.getElementById('lifeBudget');
+        return { method: c.creation.method, type: c.creation.type, meta: c.metatype, name: c.name || '', alias: c.alias || '', warnings: [...document.querySelectorAll('#mainContent .warning-box')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()), title: document.querySelector('.view-title')?.textContent || '', priorityComplete: values.length === 5 && values.every(value => Object.prototype.hasOwnProperty.call(points, value)), priorityUnique: new Set(values).size === 5, prioritySum: values.reduce((sum, value) => sum + (points[value] || 0), 0), pointBuySpent: buy?.dataset.pointbuySpent || '', pointBuyRemaining: buy?.dataset.pointbuyRemaining || '', lifeSpent: life?.dataset.lifeSpent || '', lifeRemaining: life?.dataset.lifeRemaining || '' };
+      })()`);
+      randomSamples.push(info);
+    }
+  }
+  const randomMethodOk = method => randomSamples.filter(sample => sample.method === method).length === 2
+    && randomSamples.filter(sample => sample.method === method).every(sample => sample.warnings.length === 0 && sample.name && sample.alias && sample.title.startsWith('Создание'));
+  const randomPrioritiesOk = randomSamples.filter(sample => sample.method === 'priority').every(sample => sample.priorityComplete && sample.priorityUnique);
+  const randomSum10Ok = randomSamples.filter(sample => sample.method === 'sum10').every(sample => sample.priorityComplete && sample.prioritySum === 10);
+  const randomPointBuyOk = randomSamples.filter(sample => sample.method === 'pointbuy').every(sample => Number(sample.pointBuySpent) > 0 && Number(sample.pointBuyRemaining) >= 0);
+  const randomLifeOk = randomSamples.filter(sample => sample.method === 'life').every(sample => Number(sample.lifeSpent) > 0 && Number(sample.lifeRemaining) >= 0);
+  check('Случайный лист создаётся во всех четырёх способах и не оставляет предупреждений', randomSamples.length === 8 && ['priority', 'sum10', 'pointbuy', 'life'].every(randomMethodOk) && randomPrioritiesOk && randomSum10Ok && randomPointBuyOk && randomLifeOk, JSON.stringify(randomSamples));
 
   // --- Qualities: positive-only picker, effect descriptions, fixed costs and levels ---
   await reloadToDemo();

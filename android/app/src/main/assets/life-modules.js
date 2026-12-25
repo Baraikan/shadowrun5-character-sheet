@@ -5,7 +5,7 @@ window.SR_LIFE_DATA = {
   stages: [
     {
       id: 'nationality', label: 'Национальность и регион', cost: 15, required: true,
-      hint: 'Выберите страну и регион или демографию. Пакет задаёт языки, знания и первые черты характера.',
+      hint: 'Выберите страну и регион или демографию. Пакет задаёт языки, знания и первые черты характера. Российские регионы — домашнее дополнение.',
     },
     {
       id: 'childhood', label: 'Детство', cost: 40, required: true, age: 10,
@@ -278,6 +278,267 @@ window.SR_LIFE_DATA = {
           },
         },
       ],
+    },
+    {
+      "id": "russia",
+      "name": "Россия",
+      "fullName": "Российская Федерация",
+      "common": {
+        "attrs": {},
+        "skills": {
+          "Компьютеры": 1
+        },
+        "groups": {},
+        "knowledge": [
+          {
+            "name": "История",
+            "category": "Академическое",
+            "rating": 1
+          },
+          {
+            "name": "Россия",
+            "category": "Прочее",
+            "rating": 1
+          }
+        ],
+        "languages": [
+          {
+            "name": "Русский",
+            "rating": 6,
+            "native": true
+          }
+        ],
+        "qualities": []
+      },
+      "choices": [
+        {
+          "id": "secondaryLanguage",
+          "type": "language",
+          "label": "Вторичный язык (1 ранг)",
+          "amount": 1,
+          "options": [
+            "Английский",
+            "Немецкий",
+            "Французский",
+            "Испанский",
+            "Мандаринский",
+            "Татарский",
+            "Украинский"
+          ]
+        }
+      ],
+      "regions": [
+        {
+          "id": "moscow",
+          "name": "Москва",
+          "fixed": {
+            "attrs": {
+              "charisma": 1
+            },
+            "skills": {
+              "Этикет": 1,
+              "Переговоры": 1,
+              "Запугивание": 1
+            },
+            "groups": {},
+            "knowledge": [
+              {
+                "name": "Москва",
+                "category": "Прочее",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "spb",
+          "name": "Санкт-Петербург",
+          "fixed": {
+            "attrs": {
+              "logic": 1
+            },
+            "skills": {
+              "Умелец": 1,
+              "Проницательность": 1
+            },
+            "groups": {},
+            "knowledge": [
+              {
+                "name": "Культура Санкт-Петербурга",
+                "category": "Занимательное",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "volga",
+          "name": "Поволжье",
+          "fixed": {
+            "attrs": {
+              "body": 1
+            },
+            "skills": {
+              "Промышленная Механика": 1,
+              "Пилотирование Наземных Машин": 1
+            },
+            "groups": {},
+            "knowledge": [
+              {
+                "name": "Поволжье",
+                "category": "Прочее",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "ural",
+          "name": "Урал",
+          "fixed": {
+            "attrs": {
+              "body": 1
+            },
+            "skills": {
+              "Промышленная Механика": 1,
+              "Тяжёлое Оружие": 1,
+              "Выживание": 1
+            },
+            "groups": {},
+            "knowledge": [
+              {
+                "name": "Урал",
+                "category": "Прочее",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "siberia",
+          "name": "Сибирь",
+          "fixed": {
+            "attrs": {
+              "body": 1,
+              "intuition": 1
+            },
+            "skills": {
+              "Выживание": 1,
+              "Навигация": 1
+            },
+            "groups": {
+              "Природоведение": 1
+            },
+            "knowledge": [
+              {
+                "name": "Сибирь",
+                "category": "Прочее",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "fareast",
+          "name": "Дальний Восток",
+          "fixed": {
+            "attrs": {
+              "intuition": 1
+            },
+            "skills": {
+              "Навигация": 1,
+              "Пилотирование Водных": 1,
+              "Пилотирование Наземных Машин": 1
+            },
+            "groups": {},
+            "knowledge": [
+              {
+                "name": "Владивосток",
+                "category": "Уличное",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "caucasus",
+          "name": "Северный Кавказ",
+          "fixed": {
+            "attrs": {
+              "agility": 1
+            },
+            "skills": {
+              "Этикет": 1
+            },
+            "groups": {
+              "Ближний Бой": 1
+            },
+            "knowledge": [
+              {
+                "name": "Северный Кавказ",
+                "category": "Уличное",
+                "rating": 2
+              }
+            ],
+            "languages": [],
+            "qualities": [
+              {
+                "name": "ГРЕшник",
+                "polarity": "negative",
+                "karma": 5
+              }
+            ]
+          }
+        }
+      ]
     },
   ],
 

@@ -5479,6 +5479,7 @@
         <div class="modal-content">
           <div class="modal-text">
             <p>Чистый лист — человек с базовыми атрибутами, без имени и снаряжения.</p>
+            <p>Случайный лист заполнит характеристики, умения, качества и магию по выбранному ниже способу в пределах его бюджета и правил.</p>
             <p>Пример — готовая эльфийская мистическая адептка с приоритетами: с навыками, магией, снаряжением и контактами, чтобы посмотреть, как всё работает.</p>
           </div>
           <fieldset class="creation-method-picker">
@@ -5494,6 +5495,7 @@
         </div>
         <div class="modal-footer">
           <button class="btn" type="button" data-action="close-modal">Отмена</button>
+          <button class="btn" type="button" data-action="new-random">${icon('dice')} Случайный лист</button>
           <button class="btn" type="button" data-action="new-demo">${icon('magic')} Пример (приоритеты)</button>
           <button class="btn btn-primary" type="button" data-action="new-blank">${icon('plus')} Чистый лист</button>
         </div>
@@ -6080,6 +6082,687 @@
     toggle.title = expanded ? 'Свернуть меню' : 'Открыть меню';
   }
 
+  // -----------------------------------------------------------------------
+  // Random character generator
+  // -----------------------------------------------------------------------
+
+  const RANDOM_PEOPLE = [
+    { name: 'Алексей Ветров', sex: 'мужчина' }, { name: 'Мария Соколова', sex: 'женщина' },
+    { name: 'Илья Морозов', sex: 'мужчина' }, { name: 'Анна Орлова', sex: 'женщина' },
+    { name: 'Дмитрий Волков', sex: 'мужчина' }, { name: 'Екатерина Лебедева', sex: 'женщина' },
+    { name: 'Тимур Сафин', sex: 'мужчина' }, { name: 'Ольга Кузнецова', sex: 'женщина' },
+    { name: 'Роман Белов', sex: 'мужчина' }, { name: 'Нина Ковалёва', sex: 'женщина' },
+    { name: 'Артём Лесков', sex: 'мужчина' }, { name: 'Вера Новикова', sex: 'женщина' },
+    { name: 'Марк Рид', sex: 'мужчина' }, { name: 'Дана Кросс', sex: 'женщина' },
+  ];
+  const RANDOM_ALIASES = ['Тихий Ветер', 'Пепел', 'Ключ', 'Компас', 'Сумрак', 'Игла', 'Штиль', 'Пиксель', 'Фантом', 'Гром', 'Север', 'Искра', 'Шов', 'Кромка'];
+  const RANDOM_CONCEPTS = [
+    'Бывший курьер, который знает все задворки города.',
+    'Независимый специалист с принципами и старым долгом.',
+    'Тот, кто выжил там, где остальные не стали бы пробовать.',
+    'Искатель опасных заказов и неожиданных напарников.',
+    'Беглец из корпоративной системы, нашедший себя в тенях.',
+    'Местный житель, который не привык отступать.',
+  ];
+  const RANDOM_HOMES = ['Сиэтл', 'Чикаго', 'Денвер', 'Бостон', 'Атланта', 'Москва', 'Санкт-Петербург', 'Новосибирск', 'Владивосток', 'Екатеринбург'];
+  const RANDOM_LANGUAGE_POOL = ['Английский', 'Испанский', 'Немецкий', 'Французский', 'Китайский', 'Японский', 'Корейский', 'Русский', 'Польский', 'Турецкий', 'Арабский', 'Хинди', 'Португальский', 'Итальянский'];
+  const RANDOM_CITY_POOL = ['Сиэтл', 'Москва', 'Санкт-Петербург', 'Новосибирск', 'Владивосток', 'Денвер', 'Чикаго', 'Лондон', 'Берлин', 'Токио', 'Шанхай', 'Сан-Франциско', 'Даллас', 'Атланта'];
+  const RANDOM_CORPORATION_POOL = ['Арес', 'Ацтек', 'EVO', 'Мицухама', 'Ренраку', 'Горизонт', 'Саэдер-Крупп', 'Wuxing', 'Shiawase', 'Нарусика'];
+  const RANDOM_JOB_POOL = ['Охранник', 'Курьер', 'Механик', 'Водитель', 'Техник', 'Бармен', 'Грузчик', 'Программист', 'Журналист', 'Медбрат', 'Электрик', 'Повар'];
+  const RANDOM_MAJOR_POOL = ['История', 'Политология', 'Социология', 'Экономика', 'Философия', 'Математика', 'Инженерия', 'Химия', 'Физика', 'Биология', 'Медицина', 'Литература', 'Искусство', 'Магическая теория', 'Дизайн Матрицы'];
+  const RANDOM_KNOWLEDGE_BANK = {
+    'Академическое': RANDOM_MAJOR_POOL.concat(['Военная история']),
+    'Профессиональное': ['Охрана объектов', 'Логистика', 'Механика', 'Программирование', 'Юриспруденция', 'Журналистика', 'Медицина', 'Курьерское дело', 'Бизнес', 'Военное дело', 'Инженерия', 'Криминалистика'],
+    'Занимательное': ['Спорт', 'Музыка', 'Кино', 'Оружие', 'Трид-шоу', 'Видеоигры', 'Путешествия'],
+    'Уличное': ['Банды', 'Чёрный рынок', 'Уличные слухи', 'Контрабандистские тропы', 'Ночные клубы', 'Оружейные рынки', 'Корпоративная политика'],
+    'Язык': RANDOM_LANGUAGE_POOL,
+  };
+
+  function randomIntInclusive(min, max) {
+    const low = Math.ceil(min);
+    const high = Math.floor(max);
+    return low + Math.floor(Math.random() * Math.max(1, high - low + 1));
+  }
+
+  function randomPickOne(items) {
+    return items.length ? items[Math.floor(Math.random() * items.length)] : null;
+  }
+
+  function randomChance(probability) {
+    return Math.random() < probability;
+  }
+
+  function randomShuffle(items) {
+    const copy = [...items];
+    for (let index = copy.length - 1; index > 0; index -= 1) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [copy[index], copy[other]] = [copy[other], copy[index]];
+    }
+    return copy;
+  }
+
+  function randomApplyIdentity(character) {
+    const person = randomPickOne(RANDOM_PEOPLE);
+    character.name = person.name;
+    character.alias = randomPickOne(RANDOM_ALIASES);
+    character.concept = randomPickOne(RANDOM_CONCEPTS);
+    character.home = randomPickOne(RANDOM_HOMES);
+    character.ageSex = `${randomIntInclusive(20, 42)} лет · ${person.sex}`;
+  }
+
+  function randomMetatypePool() {
+    return (DATA.metatypes || []).filter(meta => num(meta.magicMin, 0) === 0);
+  }
+
+  function randomCreationType() {
+    return randomPickOne(['mundane', 'mundane', 'magician', 'mystic', 'aspect', 'adept', 'technomancer']);
+  }
+
+  function randomInitializeCharacter(method, type, meta) {
+    const character = createBlankCharacter();
+    character.creation.method = method;
+    character.creation.type = type;
+    character.metatype = meta.id;
+    for (const attr of ATTRS) character.attributes[attr] = meta.attrs[attr].min;
+    character.edge = meta.edge.min;
+    if (method === 'pointbuy' || method === 'life') {
+      if (type === 'technomancer') character.resonance = 1;
+      else if (type !== 'mundane') character.magic = 1;
+    }
+    randomApplyIdentity(character);
+    return character;
+  }
+
+  function randomAllowedSkillItems(type) {
+    return (DATA.skills || []).filter(skill => {
+      if (isKnowledgeSkill(skill)) return false;
+      if (/\(конкретное\)/i.test(skill.name)) return false;
+      if (skill.special === 'magic') return ['magician', 'mystic', 'aspect', 'adept'].includes(type);
+      if (skill.special === 'resonance') return type === 'technomancer';
+      return true;
+    });
+  }
+
+  function randomAllowedGroupItems(type) {
+    const magicGroups = new Set(['Волшебство', 'Призывание', 'Зачарование']);
+    return (DATA.skillGroups || []).filter(group => {
+      if (magicGroups.has(group.name)) return ['magician', 'mystic', 'aspect'].includes(type);
+      if (group.name === 'Поручение') return type === 'technomancer';
+      return true;
+    });
+  }
+
+  function randomAddGroupEntry(character, groupCatalog, rating) {
+    if (!groupCatalog || rating <= 0) return null;
+    let entry = character.skillGroups.find(group => norm(group.name) === norm(groupCatalog.name));
+    if (!entry) {
+      entry = makeEntry(groupCatalog, { rating: 0 });
+      if (!entry) return null;
+      character.skillGroups.push(entry);
+    }
+    entry.rating = rating;
+    for (const memberName of groupCatalog.skills || []) {
+      if (character.skills.some(skill => norm(skill.name) === norm(memberName))) continue;
+      const skillItem = DATA.skills.find(skill => norm(skill.name) === norm(memberName));
+      if (!skillItem) continue;
+      const member = makeEntry(skillItem, { rating: 0 });
+      if (member) {
+        member.groupUid = entry.uid;
+        character.skills.push(member);
+      }
+    }
+    return entry;
+  }
+
+  function randomFillKnowledge(character) {
+    const plan = computeCreationPlan(character);
+    if (plan.warnings.length) return;
+    let left = Math.max(0, num(plan.knowledgeBudget, 0) - num(plan.knowledgeSpent, 0));
+    if (!Array.isArray(character.knowledge)) character.knowledge = [];
+    const already = character.knowledge;
+    let guard = 0;
+    while (left > 0 && guard < 120) {
+      guard += 1;
+      const category = randomPickOne(Object.keys(RANDOM_KNOWLEDGE_BANK).filter(cat =>
+        RANDOM_KNOWLEDGE_BANK[cat].some(name => !already.some(entry => norm(entry.category) === norm(cat) && norm(entry.name) === norm(name)))
+      ));
+      if (!category) break;
+      const candidates = RANDOM_KNOWLEDGE_BANK[category].filter(name =>
+        !already.some(entry => norm(entry.category) === norm(category) && norm(entry.name) === norm(name))
+      );
+      const name = randomPickOne(candidates);
+      if (!name) break;
+      const rating = randomIntInclusive(1, Math.max(1, Math.min(left, 6)));
+      const entry = {
+        uid: uid('knowledge'), name, category,
+        attribute: ['Академическое', 'Профессиональное'].includes(category) ? 'logic' : 'intuition',
+        rating, spec: '', note: '',
+      };
+      character.knowledge.push(entry);
+      left -= rating;
+    }
+  }
+
+  function randomAddQualities(character) {
+    for (let round = 0; round < 3; round += 1) {
+      const before = computeCreationPlan(character);
+      if (before.warnings.length) return false;
+      const polarity = randomPickOne(['positive', 'negative', 'positive', 'negative']);
+      const candidates = (DATA.qualities || []).filter(item => item.polarity === polarity
+        && !character.qualities.some(entry => norm(entry.name) === norm(item.name)));
+      let added = false;
+      for (let attempt = 0; attempt < 10 && !added; attempt += 1) {
+        const item = randomPickOne(candidates);
+        if (!item) break;
+        if (character.qualities.some(entry => norm(entry.name) === norm(item.name))) continue;
+        const entry = makeEntry(item);
+        if (!entry) continue;
+        character.qualities.push(entry);
+        const after = computeCreationPlan(character);
+        const valid = after.warnings.length === 0 && (after.remaining === undefined || after.remaining >= 0);
+        if (valid) added = true;
+        else character.qualities.pop();
+      }
+      if (!added) break;
+    }
+    return true;
+  }
+
+  function randomPriorityAssignment(method, type) {
+    const allowedMagic = type === 'mundane'
+      ? ['E']
+      : Object.keys(MAGIC_BUDGETS[type] || {}).filter(level => magicBudgetFor(type, level));
+    if (!allowedMagic.length) return null;
+    if (method === 'priority') {
+      const magic = randomPickOne(allowedMagic);
+      const otherLevels = randomShuffle(PRIORITY_LEVELS.filter(level => level !== magic));
+      const categories = ['metatype', 'attributes', 'skills', 'resources'];
+      const result = { magic };
+      categories.forEach((category, index) => { result[category] = otherLevels[index]; });
+      return result;
+    }
+    const combos = [];
+    const categories = ['metatype', 'attributes', 'magic', 'skills', 'resources'];
+    const build = (index, current) => {
+      if (index === categories.length) {
+        const sum = current.reduce((total, level) => total + PRIORITY_POINT_COSTS[level], 0);
+        if (sum === 10 && allowedMagic.includes(current[2])) {
+          combos.push({ metatype: current[0], attributes: current[1], magic: current[2], skills: current[3], resources: current[4] });
+        }
+        return;
+      }
+      for (const level of PRIORITY_LEVELS) {
+        current.push(level);
+        build(index + 1, current);
+        current.pop();
+      }
+    };
+    build(0, []);
+    return combos.length ? randomPickOne(combos) : null;
+  }
+
+  function randomSpendPriorityAttributes(character, budget) {
+    const meta = currentMetatype(character);
+    let spent = 0;
+    let guard = 0;
+    while (spent < budget && guard < 1500) {
+      guard += 1;
+      const maxed = ATTRS.filter(attr => num(character.attributes[attr]) >= num(meta.attrs[attr].max)).length;
+      const candidates = ATTRS.filter(attr => {
+        const next = num(character.attributes[attr]) + 1;
+        return next <= num(meta.attrs[attr].max) && !(next === num(meta.attrs[attr].max) && maxed >= 1);
+      });
+      if (!candidates.length) break;
+      const attr = randomPickOne(candidates);
+      character.attributes[attr] = num(character.attributes[attr]) + 1;
+      spent += 1;
+    }
+  }
+
+  function randomFillPrioritySkills(character, priorities, type) {
+    const budget = CORE_SKILL_BUDGET[priorities.skills] || { normal: 0, group: 0 };
+    const allowedGroups = randomAllowedGroupItems(type);
+    const chosenGroups = new Map();
+    let groupLeft = num(budget.group, 0);
+    let guard = 0;
+    while (groupLeft > 0 && guard < 500) {
+      guard += 1;
+      const candidates = allowedGroups.filter(group => (chosenGroups.get(group.name) || 0) < 6);
+      if (!candidates.length) break;
+      const group = randomPickOne(candidates);
+      const current = chosenGroups.get(group.name) || 0;
+      const add = randomIntInclusive(1, Math.max(1, Math.min(6 - current, groupLeft)));
+      chosenGroups.set(group.name, current + add);
+      groupLeft -= add;
+    }
+    for (const [name, rating] of chosenGroups) {
+      const groupCatalog = DATA.skillGroups.find(group => norm(group.name) === norm(name));
+      randomAddGroupEntry(character, groupCatalog, rating);
+    }
+    const groupMembers = new Set();
+    for (const name of chosenGroups.keys()) {
+      const group = DATA.skillGroups.find(item => norm(item.name) === norm(name));
+      for (const member of group?.skills || []) groupMembers.add(norm(member));
+    }
+    const allowedSkills = randomAllowedSkillItems(type);
+    let normalLeft = num(budget.normal, 0);
+    guard = 0;
+    while (normalLeft > 0 && guard < 1500) {
+      guard += 1;
+      const candidates = allowedSkills.filter(skill => {
+        if (groupMembers.has(norm(skill.name))) return false;
+        const entry = character.skills.find(row => norm(row.name) === norm(skill.name));
+        return (entry ? num(entry.rating, 0) : 0) < 6;
+      });
+      if (!candidates.length) break;
+      const item = randomPickOne(candidates);
+      let entry = character.skills.find(row => norm(row.name) === norm(item.name));
+      if (!entry) {
+        entry = makeEntry(item, { rating: 0 });
+        if (!entry) break;
+        character.skills.push(entry);
+      }
+      entry.rating = num(entry.rating, 0) + 1;
+      normalLeft -= 1;
+    }
+  }
+
+  function randomAddRandomPowers(character) {
+    if (!['adept', 'mystic'].includes(character.creation.type)) return true;
+    for (let round = 0; round < 3; round += 1) {
+      const before = computeCreationPlan(character);
+      if (before.warnings.length) return false;
+      const derived = getDerived(character);
+      const maxPoints = num(derived.effectiveMagic);
+      const currentPoints = num(derived.powerPoints);
+      if (currentPoints >= maxPoints) break;
+      const candidates = (DATA.powers || []).filter(power => {
+        const cost = num(power.powerCost, 0);
+        return cost > 0 && cost <= maxPoints - currentPoints && !character.powers.some(entry => entry.catalogId === power.id);
+      });
+      let added = false;
+      for (let attempt = 0; attempt < 8 && !added; attempt += 1) {
+        const item = randomPickOne(candidates);
+        if (!item) break;
+        if (character.powers.some(entry => entry.catalogId === item.id)) continue;
+        const entry = makeEntry(item, { rating: 1 });
+        if (!entry) continue;
+        const maxRating = num(item.ratingMax, 1) || 1;
+        if (maxRating > 1 && randomChance(0.4)) {
+          const affordable = Math.max(1, Math.floor((maxPoints - currentPoints) / Math.max(0.5, num(item.powerCost, 0.5))));
+          entry.rating = randomIntInclusive(1, Math.min(maxRating, affordable));
+        }
+        character.powers.push(entry);
+        const after = computeCreationPlan(character);
+        if (after.warnings.length === 0 && (after.remaining === undefined || after.remaining >= 0)) added = true;
+        else character.powers.pop();
+      }
+      if (!added) break;
+    }
+    return true;
+  }
+
+  function randomFillPriorityMagic(character, priorities, type) {
+    const budget = magicBudgetFor(type, priorities.magic);
+    if (!budget) return;
+    if (['magician', 'mystic', 'aspect'].includes(type)) {
+      const count = Math.min(10, Math.max(1, num(budget.formulas, Math.floor(num(budget.magic, 3)))));
+      const candidates = randomShuffle((DATA.spells || []).filter(spell => !character.spells.some(entry => entry.catalogId === spell.id)));
+      for (const spell of candidates.slice(0, count)) {
+        const entry = makeEntry(spell);
+        if (entry) character.spells.push(entry);
+      }
+    }
+    if (['adept', 'mystic'].includes(type)) randomAddRandomPowers(character);
+  }
+
+  function randomPriorityCharacter(method) {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const type = randomCreationType();
+      const priorities = randomPriorityAssignment(method, type);
+      if (!priorities) continue;
+      const metas = randomMetatypePool().filter(meta => meta.priority && meta.priority[priorities.metatype]);
+      if (!metas.length) continue;
+      const meta = randomPickOne(metas);
+      const character = randomInitializeCharacter(method, type, meta);
+      character.creation.priorities = priorities;
+      const bases = creationMagicBase(character);
+      character.magic = bases.magic;
+      character.resonance = bases.resonance;
+      const metaInfo = meta.priority[priorities.metatype];
+      let sapLeft = num(metaInfo?.sap, 0);
+      if (type === 'technomancer') {
+        const add = randomIntInclusive(0, Math.min(6 - num(character.resonance), sapLeft));
+        character.resonance = num(character.resonance) + add;
+        sapLeft -= add;
+      } else if (['magician', 'mystic', 'aspect', 'adept'].includes(type)) {
+        const add = randomIntInclusive(0, Math.min(6 - num(character.magic), sapLeft));
+        character.magic = num(character.magic) + add;
+        sapLeft -= add;
+      }
+      const edgeAdd = randomIntInclusive(0, Math.min(num(meta.edge.max) - num(character.edge), sapLeft));
+      character.edge = num(character.edge) + edgeAdd;
+      randomSpendPriorityAttributes(character, CORE_ATTRIBUTE_BUDGET[priorities.attributes]);
+      randomFillPrioritySkills(character, priorities, type);
+      let plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomAddQualities(character);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomFillPriorityMagic(character, priorities, type);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomFillKnowledge(character);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      character.karmaBalance = plan.karmaBalance;
+      return character;
+    }
+    return null;
+  }
+
+  function randomSpendRemainingKarma(character) {
+    const meta = currentMetatype(character);
+    const type = character.creation.type;
+    const allowed = randomAllowedSkillItems(type);
+    let guard = 0;
+    while (guard < 700) {
+      guard += 1;
+      const plan = computeCreationPlan(character);
+      if (plan.warnings.length) return plan;
+      if (num(plan.remaining) <= 0) break;
+      const attrDetails = plan.method === 'pointbuy' ? (plan.attributeDetails || []) : (plan.remainder?.attrDetails || []);
+      const maxedCount = attrDetails.filter(item => num(item.value) >= num(item.max)).length;
+      const attrCandidate = item => num(item.value) < num(item.max) && !(num(item.value) + 1 >= num(item.max) && maxedCount >= 1);
+      const actions = [];
+      if (attrDetails.some(attrCandidate)) actions.push('attr', 'attr');
+      if (allowed.some(item => {
+        const entry = character.skills.find(row => norm(row.name) === norm(item.name));
+        return (entry ? num(entry.rating, 0) : 0) < 6;
+      })) actions.push('skill', 'skill');
+      if (num(character.edge) < num(meta.edge.max)) actions.push('edge');
+      if (type === 'technomancer' && num(character.resonance) < 6) actions.push('resonance');
+      if (['magician', 'mystic', 'aspect', 'adept'].includes(type) && num(character.magic) < 6) actions.push('magic');
+      if (['magician', 'mystic', 'aspect'].includes(type) && (character.spells || []).length < 20) actions.push('spell');
+      if (!actions.length) break;
+      const action = randomPickOne(actions);
+      let undo = null;
+      if (action === 'attr') {
+        const detail = randomPickOne(attrDetails.filter(attrCandidate));
+        if (!detail) continue;
+        character.attributes[detail.key] = num(character.attributes[detail.key]) + 1;
+        undo = () => { character.attributes[detail.key] = num(character.attributes[detail.key]) - 1; };
+      } else if (action === 'skill') {
+        const candidates = allowed.filter(item => {
+          const entry = character.skills.find(row => norm(row.name) === norm(item.name));
+          return (entry ? num(entry.rating, 0) : 0) < 6;
+        });
+        const item = randomPickOne(candidates);
+        if (!item) continue;
+        let entry = character.skills.find(row => norm(row.name) === norm(item.name));
+        let created = false;
+        if (!entry) {
+          entry = makeEntry(item, { rating: 0 });
+          if (!entry) continue;
+          character.skills.push(entry);
+          created = true;
+        }
+        const oldRating = num(entry.rating, 0);
+        entry.rating = oldRating + 1;
+        undo = () => {
+          if (created) character.skills = character.skills.filter(row => row !== entry);
+          else entry.rating = oldRating;
+        };
+      } else if (action === 'edge') {
+        character.edge = num(character.edge) + 1;
+        undo = () => { character.edge = num(character.edge) - 1; };
+      } else if (action === 'resonance') {
+        character.resonance = num(character.resonance) + 1;
+        undo = () => { character.resonance = num(character.resonance) - 1; };
+      } else if (action === 'magic') {
+        character.magic = num(character.magic) + 1;
+        undo = () => { character.magic = num(character.magic) - 1; };
+      } else if (action === 'spell') {
+        const candidates = (DATA.spells || []).filter(spell => !(character.spells || []).some(entry => entry.catalogId === spell.id));
+        const item = randomPickOne(candidates);
+        if (!item) continue;
+        const entry = makeEntry(item);
+        if (!entry) continue;
+        character.spells = character.spells || [];
+        character.spells.push(entry);
+        undo = () => { character.spells = character.spells.filter(row => row !== entry); };
+      }
+      const after = computeCreationPlan(character);
+      const valid = after.warnings.length === 0 && Object.prototype.hasOwnProperty.call(after, 'remaining')
+        && num(after.remaining) >= 0 && num(after.remaining) < num(plan.remaining);
+      if (!valid) undo();
+    }
+    return computeCreationPlan(character);
+  }
+
+  function randomPointBuyCharacter() {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const type = randomCreationType();
+      const meta = randomPickOne(randomMetatypePool());
+      const character = randomInitializeCharacter('pointbuy', type, meta);
+      let plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomAddQualities(character);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomAddRandomPowers(character);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomSpendRemainingKarma(character);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      randomFillKnowledge(character);
+      plan = computeCreationPlan(character);
+      if (plan.warnings.length) continue;
+      return character;
+    }
+    return null;
+  }
+
+  function randomLifeKnowledgePool(choice) {
+    const items = Array.isArray(choice.items) ? choice.items : [];
+    const values = Object.fromEntries(items.map(name => [name, 0]));
+    const min = num(choice.min, 0);
+    const max = num(choice.max, 9);
+    const total = num(choice.total, 0);
+    const requiredCount = num(choice.requireCount, 0);
+    const required = choice.requireAll
+      ? new Set(items)
+      : new Set(requiredCount ? randomShuffle(items).slice(0, requiredCount) : []);
+    for (const name of required) values[name] = Math.max(1, min);
+    let left = total - Object.values(values).reduce((sum, value) => sum + value, 0);
+    const allowed = min > 0 && !choice.requireAll ? [...required] : items;
+    let guard = 0;
+    while (left > 0 && guard < 1000) {
+      guard += 1;
+      const candidates = allowed.filter(name => values[name] < max);
+      if (!candidates.length) break;
+      const name = randomPickOne(candidates);
+      values[name] += 1;
+      left -= 1;
+    }
+    return values;
+  }
+
+  function randomLifeSkillPool(choice, option, life, type) {
+    let allowed = randomAllowedSkillItems(type).map(item => item.name);
+    if (option.id === 'career-postgraduate-studies') {
+      const education = lifeOptionById(life.education);
+      const names = [];
+      for (const name of Object.keys(education?.fixed?.skills || {})) names.push(name);
+      for (const groupName of Object.keys(education?.fixed?.groups || {})) {
+        const group = DATA.skillGroups.find(item => norm(item.name) === norm(groupName));
+        for (const member of group?.skills || []) names.push(member);
+      }
+      const permitted = new Set(allowed.map(norm));
+      const filtered = [...new Set(names)].filter(name => permitted.has(norm(name)));
+      if (filtered.length) allowed = filtered;
+    }
+    const values = {};
+    const max = num(choice.max, 3);
+    let left = num(choice.total, 6);
+    let guard = 0;
+    while (left > 0 && guard < 300) {
+      guard += 1;
+      const candidates = allowed.filter(name => (values[name] || 0) < max);
+      if (!candidates.length) break;
+      const name = randomPickOne(candidates);
+      values[name] = (values[name] || 0) + 1;
+      left -= 1;
+    }
+    return values;
+  }
+
+  function randomLifeKnowledgeSubject(choice, used) {
+    const label = String(choice.label || '');
+    let pool = null;
+    if (/Город|Разрастание|спролл/i.test(label)) pool = RANDOM_CITY_POOL;
+    else if (/Корпорац/i.test(label)) pool = RANDOM_CORPORATION_POOL;
+    else if (/Работ/i.test(label)) pool = RANDOM_JOB_POOL;
+    else if (/Специализ|Major/i.test(label)) pool = RANDOM_MAJOR_POOL;
+    else if (/Религ/i.test(label)) pool = ['Буддизм', 'Христианство', 'Ислам', 'Иудаизм', 'Индуизм', 'Синтоизм', 'Даосизм'];
+    else if (/Плем/i.test(label)) pool = ['Сиу', 'Навахо', 'Чероки', 'Апачи', 'Алеуты'];
+    else if (/Древн/i.test(label)) pool = ['Латынь', 'Древнегреческий', 'Санскрит', 'Арамейский'];
+    else if (/Политклуб/i.test(label)) pool = ['Клуб анархистов', 'Консервативный клуб', 'Рабочий союз', 'Студенческий совет'];
+    else pool = RANDOM_KNOWLEDGE_BANK[choice.category || 'Прочее'] || RANDOM_MAJOR_POOL;
+    const fresh = pool.filter(value => !used.has(value));
+    const value = randomPickOne(fresh.length ? fresh : pool) || 'Общая тема';
+    used.add(value);
+    return value;
+  }
+
+  function randomLifeChoiceValue(option, choice, used, life, character) {
+    if (choice.type === 'knowledgePool') return randomLifeKnowledgePool(choice);
+    if (choice.type === 'skillPool') return randomLifeSkillPool(choice, option, life, character.creation.type);
+    const options = Array.isArray(choice.options) ? choice.options : [];
+    if (options.length) {
+      const fresh = options.filter(value => !used.has(value));
+      const value = randomPickOne(fresh.length ? fresh : options);
+      used.add(value);
+      return value;
+    }
+    if (choice.type === 'language') {
+      const fresh = RANDOM_LANGUAGE_POOL.filter(value => !used.has(value));
+      const value = randomPickOne(fresh.length ? fresh : RANDOM_LANGUAGE_POOL) || 'Английский';
+      used.add(value);
+      return value;
+    }
+    if (choice.type === 'knowledge') return randomLifeKnowledgeSubject(choice, used);
+    if (choice.type === 'skill') {
+      const items = randomAllowedSkillItems(character.creation.type);
+      return randomPickOne(items)?.name || '';
+    }
+    if (choice.type === 'group') {
+      const items = randomAllowedGroupItems(character.creation.type);
+      return randomPickOne(items)?.name || '';
+    }
+    if (choice.type === 'attr') return randomPickOne(ATTRS) || 'body';
+    return 'Уточнение';
+  }
+
+  function randomLifeCareerCandidates(life, existingIds, educationOption) {
+    const existing = existingIds.map(id => lifeOptionById(id)).filter(Boolean);
+    const parents = new Set(existing.map(option => option.parentId).filter(Boolean));
+    const otherService = [...parents].some(parent => String(parent).startsWith('service-') && parent !== 'service-tour-of-duty-mercenary');
+    const corporateOrShadow = parents.has('career-corporate') || parents.has('career-shadow-work-shadowrunner');
+    const medicalEducation = Boolean(educationOption && ['Медицина', 'Медсестра'].includes(educationOption.title));
+    return lifeStageOptions('career').filter(option => {
+      if (existingIds.includes(option.id)) return false;
+      if (option.parentId && parents.has(option.parentId)) return false;
+      if (option.parentId === 'service-tour-of-duty-mercenary' && !(otherService || corporateOrShadow)) return false;
+      if (option.title === 'Медицинский корпус' && !medicalEducation) return false;
+      if (option.id === 'career-postgraduate-studies' && !educationOption) return false;
+      return true;
+    });
+  }
+
+  function randomLifeCharacter() {
+    const magicPaths = { magician: 'magic-magician', adept: 'magic-adept', aspect: 'magic-aspect', mystic: 'magic-mystic' };
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const type = randomCreationType();
+      const meta = randomPickOne(randomMetatypePool());
+      const character = randomInitializeCharacter('life', type, meta);
+      const life = character.creation.life;
+      life.nationality = randomPickOne(lifeStageOptions('nationality')).id;
+      life.childhood = randomPickOne(lifeStageOptions('childhood')).id;
+      const matchingMagicId = magicPaths[type] || null;
+      const youthOptions = lifeStageOptions('youth').filter(option => {
+        if (!option.id.startsWith('magic-')) return true;
+        return option.id === matchingMagicId;
+      });
+      const magicYouth = matchingMagicId ? youthOptions.find(option => option.id === matchingMagicId) : null;
+      const nonMagicYouth = youthOptions.filter(option => !option.id.startsWith('magic-'));
+      life.youth = magicYouth && randomChance(0.5) ? magicYouth.id : randomPickOne(nonMagicYouth).id;
+      life.education = null;
+      let educationOption = null;
+      if (randomChance(0.75)) {
+        educationOption = randomPickOne(lifeStageOptions('education'));
+        life.education = educationOption.id;
+      }
+      life.careers = [];
+      const careerCount = randomIntInclusive(1, 3);
+      for (let index = 0; index < careerCount; index += 1) {
+        const candidates = randomLifeCareerCandidates(life, life.careers, educationOption);
+        if (!candidates.length) break;
+        life.careers.push(randomPickOne(candidates).id);
+      }
+      for (const option of lifeSelectedModules(life)) {
+        const values = ensureLifeChoices(life, option);
+        const used = new Set();
+        for (const choice of option.choices || []) {
+          values[choice.id] = randomLifeChoiceValue(option, choice, used, life, character);
+        }
+      }
+      applyLifeModulesToSheet(character);
+      let plan = computeLifePlan(character);
+      if (plan.warnings.length) continue;
+      randomAddRandomPowers(character);
+      plan = computeLifePlan(character);
+      if (plan.warnings.length) continue;
+      randomSpendRemainingKarma(character);
+      plan = computeLifePlan(character);
+      if (plan.warnings.length) continue;
+      randomFillKnowledge(character);
+      plan = computeLifePlan(character);
+      if (plan.warnings.length) continue;
+      character.ageSex = character.ageSex.replace(/^\d+ лет/, `${plan.age} лет`);
+      return character;
+    }
+    return null;
+  }
+
+  function buildRandomCharacter(method) {
+    if (method === 'priority' || method === 'sum10') return randomPriorityCharacter(method);
+    if (method === 'pointbuy') return randomPointBuyCharacter();
+    if (method === 'life') return randomLifeCharacter();
+    return null;
+  }
+
+  function loadRandomCharacter(method = null) {
+    const chosen = method || randomPickOne(CREATION_METHODS).id;
+    const character = buildRandomCharacter(chosen);
+    if (!character) {
+      showToast('Не удалось собрать случайного персонажа — попробуйте ещё раз', 'error');
+      return;
+    }
+    const theme = state.ui.theme;
+    state = createState(character, false);
+    state.ui.theme = theme;
+    state.ui.activeTab = 'creation';
+    mobilePriorityCategory = null;
+    saveState();
+    closeModal();
+    closeMobileNav();
+    renderView(false);
+    main.querySelector('.view-title')?.focus({ preventScroll: true });
+    showToast(`Случайный лист: ${creationMethodLabel(chosen)}`, 'success');
+  }
+
   function loadNewCharacter(useDemo, method = 'priority') {
     const theme = state.ui.theme;
     state = createState(useDemo ? buildDemoCharacter() : createBlankCharacter(), useDemo);
@@ -6316,6 +6999,9 @@
         break;
       case 'new-blank':
         loadNewCharacter(false, selectedNewCharacterMethod());
+        break;
+      case 'new-random':
+        loadRandomCharacter(selectedNewCharacterMethod());
         break;
       case 'new-demo':
         loadNewCharacter(true);
