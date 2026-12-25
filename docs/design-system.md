@@ -77,3 +77,9 @@
 - [ ] Убедиться, что фокус видим и что им можно пройти всю форму без мыши.
 - [ ] Проверить, что ошибки и предупреждения не полагаются только на цвет.
 - [ ] Пересобрать EXE, ZIP и APK и обновить скриншоты.
+
+## Мобильный предпросмотр
+
+Сводный лист телефона в обеих темах: [`screenshots/mobile-redesign-preview.png`](screenshots/mobile-redesign-preview.png). Отдельные кадры — `60-mobile-dark-overview.png`, `61-mobile-dark-menu.png`, `62-mobile-light-menu.png`, `63-mobile-light-skills.png`, `64-mobile-dark-skills.png`, `66-mobile-dark-pointbuy.png`, `67-mobile-light-pointbuy.png`, `68-mobile-light-overview.png`, `69-mobile-light-tracks.png`.
+
+На телефоне тема переключается той же кнопкой в шапке (солнце/луна) и переключателем в меню. После перехода к другому разделу меню закрывается, а фокус остаётся у заголовка.

@@ -1647,6 +1647,17 @@ async function testFlow() {
   })()`);
   check('На телефоне «Кубики» доступны в верхней панели одним нажатием', mobileTools.diceVisible && mobileTools.diceLabel === 'Бросить кубики' && mobileTools.topbarOff.length === 0, JSON.stringify(mobileTools));
   check('Индикатор сохранения виден на телефоне и размечен как live-регион', mobileTools.saveVisible && mobileTools.saveRole === 'status', JSON.stringify(mobileTools));
+  const mobileTheme = await evaluate(`(() => {
+    const toggle = document.getElementById('themeToggle');
+    const rect = toggle?.getBoundingClientRect();
+    return { visible: Boolean(toggle && rect.width > 0 && rect.height > 0), width: Math.round(rect?.width || 0), height: Math.round(rect?.height || 0), label: toggle?.getAttribute('aria-label') || '', theme: document.documentElement.dataset.theme };
+  })()`);
+  check('На телефоне виден переключатель темы размером 44×44', mobileTheme.visible && mobileTheme.width === 44 && mobileTheme.height === 44 && mobileTheme.label.includes('светлую') && mobileTheme.theme === 'dark', JSON.stringify(mobileTheme));
+  await click('#themeToggle');
+  const mobileLightTheme = await evaluate("({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.theme })");
+  check('Переключатель в телефонной шапке включает светлую тему', mobileLightTheme.theme === 'light' && mobileLightTheme.bg === 'rgb(242, 236, 223)' && mobileLightTheme.stored === 'light', JSON.stringify(mobileLightTheme));
+  await click('#themeToggle');
+  await sleep(80);
   await click('.topbar-dice');
   await waitFor("!!document.getElementById('diceModalTitle')", 'mobile dice modal from topbar');
   check('Мобильная кнопка «Кубики» открывает броскомод', await evaluate("document.getElementById('diceModalTitle')?.textContent.trim() === 'Кубики Shadowrun'"));
@@ -1658,6 +1669,12 @@ async function testFlow() {
     contentWidth: document.getElementById('mainContent').scrollWidth,
   })`);
   check('Мобильная вёрстка без горизонтального переполнения', mobileOverflow.docWidth <= mobileOverflow.viewport + 1, JSON.stringify(mobileOverflow));
+  const mobileTrackTargets = await evaluate(`(() => {
+    const box = document.querySelector('.track-box')?.getBoundingClientRect();
+    const track = document.querySelector('.track');
+    return { boxWidth: Math.round(box?.width || 0), boxHeight: Math.round(box?.height || 0), columns: getComputedStyle(track).gridTemplateColumns };
+  })()`);
+  check('Клетки состояния на телефоне увеличены до 44×44 и переносятся по пять в ряд', mobileTrackTargets.boxWidth === 44 && mobileTrackTargets.boxHeight === 44 && mobileTrackTargets.columns.split(' ').length === 5, JSON.stringify(mobileTrackTargets));
   await screenshot('08-mobile-overview.png');
   for (const width of [360, 320]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: true, screenWidth: width, screenHeight: 800 });
@@ -1678,6 +1695,13 @@ async function testFlow() {
   await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'mobile skills');
   const mobileNavFocus = await evaluate(`({ headingFocused: document.activeElement?.classList.contains('view-title') && document.activeElement.textContent.trim() === 'Навыки', current: document.querySelector('#mainNav .nav-item.is-active')?.getAttribute('aria-current') || '' })`);
   check('После перехода по меню фокус у заголовка, активный пункт помечен aria-current', mobileNavFocus.headingFocused && mobileNavFocus.current === 'page', JSON.stringify(mobileNavFocus));
+  const mobileSkillTargets = await evaluate(`(() => {
+    const summary = document.querySelector('.skills-table summary');
+    const summaryRect = summary?.getBoundingClientRect();
+    const specCell = [...document.querySelectorAll('.skills-table td')].find(cell => cell.dataset.label === 'Специализация');
+    return { summaryHeight: Math.round(summaryRect?.height || 0), labelWidth: Math.round(parseFloat(getComputedStyle(specCell, '::before').width) || 0), cellOverflow: specCell ? specCell.scrollWidth - specCell.clientWidth : -1 };
+  })()`);
+  check('На телефоне раскрытие описания навыка имеет цель 44px, подпись специализации не обрезается', mobileSkillTargets.summaryHeight >= 44 && mobileSkillTargets.labelWidth >= 108 && mobileSkillTargets.cellOverflow <= 1, JSON.stringify(mobileSkillTargets));
   const mobileSkillsOverflow = await evaluate("document.documentElement.scrollWidth - window.innerWidth");
   check('Таблица навыков на телефоне не ломает страницу', mobileSkillsOverflow <= 1, `переполнение ${mobileSkillsOverflow}px`);
   await screenshot('10-mobile-skills.png');

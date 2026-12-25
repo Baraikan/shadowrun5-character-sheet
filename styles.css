@@ -7292,3 +7292,71 @@ textarea::placeholder {
     color: var(--on-danger);
   }
 }
+
+@media screen and (max-width: 900px), (pointer: coarse) {
+  .btn,
+  .btn-sm,
+  .hero-bottom .btn,
+  .picker-trigger,
+  .theme-option {
+    min-height: 44px !important;
+  }
+
+  .icon-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .input,
+  select.input,
+  textarea.input,
+  .note-input,
+  .num-field,
+  .table-input,
+  .stat-inline-input,
+  .contact-row .input {
+    min-height: 44px !important;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .meta-trigger {
+    min-height: 44px !important;
+  }
+
+  summary {
+    min-height: 44px;
+    padding-block: 12px;
+  }
+
+  .track {
+    display: grid !important;
+    grid-template-columns: repeat(5, 44px);
+    gap: 6px !important;
+  }
+
+  .track-box {
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 8px;
+  }
+
+  .wireless-chip {
+    min-height: 44px !important;
+    padding-block: 6px !important;
+  }
+
+  .gear-tab,
+  .lib-tab {
+    min-height: 44px !important;
+  }
+
+  .table-wrap .skills-table td::before {
+    width: 108px;
+    letter-spacing: 0.05em;
+  }
+}

@@ -782,7 +782,7 @@
 
   function createUi() {
     return {
-      activeTab: 'overview', skillFilter: '',
+      activeTab: 'overview', theme: 'dark', skillFilter: '',
       sidebarCollapsed: false, lifestyleQuery: '', lifestyleType: 'all',
       gearTab: 'all', streetQuery: '', streetGroup: 'all', streetCatalogOpen: false,
       matrixQuery: '', matrixGroup: 'all', matrixCatalogOpen: false,
@@ -802,6 +802,7 @@
     if (typeof incomingUi.activeTab === 'string' && VALID_VIEWS.includes(incomingUi.activeTab)) {
       state.ui.activeTab = incomingUi.activeTab;
     }
+    if (incomingUi.theme === 'light' || incomingUi.theme === 'dark') state.ui.theme = incomingUi.theme;
     if (typeof incomingUi.skillFilter === 'string') state.ui.skillFilter = incomingUi.skillFilter;
     if (typeof incomingUi.lifestyleQuery === 'string') state.ui.lifestyleQuery = incomingUi.lifestyleQuery;
     if (['all', 'Актив', 'Услуга', 'Внешние'].includes(incomingUi.lifestyleType)) state.ui.lifestyleType = incomingUi.lifestyleType;
@@ -4695,6 +4696,7 @@
       const shapeErrors = validateCharacterShape(rawCharacter);
       if (shapeErrors.length) throw new Error(`Некорректные поля: ${shapeErrors.slice(0, 4).join(', ')}`);
       const candidate = createState(normalizeCharacter(rawCharacter), false);
+      candidate.ui.theme = state.ui.theme;
       const normalizedErrors = validateCharacterShape(candidate.character);
       if (normalizedErrors.length) throw new Error(`Некорректные поля: ${normalizedErrors.slice(0, 4).join(', ')}`);
       candidate.ui.activeTab = 'overview';
@@ -5069,7 +5071,7 @@
       const count = navCountFor(item.id);
       const countHtml = count !== null && (count > 0 || item.id === 'library') ? `<span class="nav-count">${fmt(count)}</span>` : '';
       return `<button class="nav-item ${state.ui.activeTab === item.id ? 'is-active' : ''}" type="button" data-nav="${item.id}"${state.ui.activeTab === item.id ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${esc(item.label)}</span>${countHtml}</button>`;
-    }).join('')}`).join('') + `<div class="sidebar-dice"><button class="btn" type="button" data-action="open-dice">${icon('dice')} Бросить кубики</button></div><div class="sidebar-actions"><button class="btn btn-primary" type="button" data-action="new-character">${icon('plus')} Новый лист</button></div>`;
+    }).join('')}`).join('');
   }
 
   function sidebarCharacterHtml() {
@@ -5112,7 +5114,25 @@
       const title = state.ui.activeTab === 'overview' ? '' : ` / ${VIEW_LABELS[state.ui.activeTab] || ''}`;
       context.innerHTML = `<strong>${esc(displayName())}</strong> · ${esc(currentMetatype().name)}${state.isDemo ? ' · пример' : ''}${title}`;
     }
+    applyTheme(state.ui.theme);
     syncSidebarControls();
+  }
+
+  function applyTheme(theme = state?.ui?.theme) {
+    const chosen = theme === 'light' ? 'light' : 'dark';
+    if (state && state.ui) state.ui.theme = chosen;
+    document.documentElement.dataset.theme = chosen;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', chosen === 'light' ? '#f2ecdf' : '#0b1014');
+    document.querySelectorAll('[data-action="set-theme"]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.themeValue === chosen));
+    });
+    const topToggle = document.getElementById('themeToggle');
+    if (topToggle) {
+      const nextLabel = chosen === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему';
+      topToggle.setAttribute('aria-label', nextLabel);
+      topToggle.title = nextLabel;
+    }
   }
 
   const VIEW_RENDERERS = {
@@ -5195,7 +5215,9 @@
   }
 
   function loadNewCharacter(useDemo, method = 'priority') {
+    const theme = state.ui.theme;
     state = createState(useDemo ? buildDemoCharacter() : createBlankCharacter(), useDemo);
+    state.ui.theme = theme;
     state.character.creation.method = useDemo ? 'priority' : (CREATION_METHODS.some(item => item.id === method) ? method : 'priority');
     if (!useDemo && state.character.creation.method === 'pointbuy') {
       state.character.creation.type = 'mundane';
@@ -5267,6 +5289,20 @@
         break;
       case 'open-dice':
         openDiceModal();
+        break;
+      case 'set-theme': {
+        const theme = actionElement.dataset.themeValue === 'light' ? 'light' : 'dark';
+        if (state.ui.theme !== theme) {
+          state.ui.theme = theme;
+          saveState();
+          applyTheme();
+        }
+        break;
+      }
+      case 'toggle-theme':
+        state.ui.theme = state.ui.theme === 'light' ? 'dark' : 'light';
+        saveState();
+        applyTheme();
         break;
       case 'roll-dice':
         rollDiceFresh();
@@ -5754,6 +5790,7 @@
       else if (metaDropdownOpen) closeMetatypeMenu();
       else closeMobileNav();
     });
+    applyTheme(state.ui.theme);
     renderView(false);
     if (recoveredStorageRaw) {
       try { window.localStorage.setItem(`${STORAGE_KEY}:recovery:${Date.now()}`, recoveredStorageRaw); } catch { /* нет места — не блокируем запуск */ }

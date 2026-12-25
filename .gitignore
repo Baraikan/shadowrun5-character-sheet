@@ -5,6 +5,7 @@
 # Test and build by-products.
 tools/_browser/
 tools/_theme_browser/
+tools/_mobile_browser/
 tools/_tmp_*.log
 tools/__pycache__/
 android/build/
