@@ -1419,7 +1419,7 @@
       + (ch.knowledge || []).reduce((sum, entry) => sum + num(entry.rating), 0);
 
     const lines = [
-      { key: 'metatype', label: 'Метатип', detail: meta.name, cost: metatypeCost, action: 'character', actionLabel: 'Выбрать метатип' },
+      { key: 'metatype', label: 'Метатип', detail: meta.name, cost: metatypeCost, action: 'creation', actionLabel: 'К метатипу', jump: 'metatype' },
       { key: 'attributes', label: 'Атрибуты', detail: 'Повышения сверх минимума метатипа', cost: attrCost, action: 'character', actionLabel: 'К атрибутам', jump: 'attributes' },
       { key: 'edge', label: 'Грань', detail: `Минимум ${fmt(edgeMin)} → ${fmt(ch.edge)}`, cost: edgeCost, action: 'character', actionLabel: 'Грань и Магия', jump: 'special' },
       { key: 'magic', label: 'Магия', detail: magicBase ? `Старт ${magicBase} → ${fmt(ch.magic)}` : 'Путь не даёт Магию', cost: magicCost, action: 'character', actionLabel: 'К Магии', jump: 'special' },
@@ -2367,9 +2367,21 @@
     return visible.join('');
   }
 
+  function metatypeKarmaCost(metatypeId) {
+    return Object.prototype.hasOwnProperty.call(POINT_BUY_METATYPE_COST, metatypeId) ? POINT_BUY_METATYPE_COST[metatypeId] : null;
+  }
+
+  function metatypeCostsShown(character = state.character) {
+    return ['pointbuy', 'life'].includes(getCreation(character).method);
+  }
+
   function metatypePreviewHtml(meta) {
     const group = metatypeGroupOf(meta);
     const ancestor = meta.ancestor ? findMetatype(meta.ancestor) : null;
+    const showCost = metatypeCostsShown();
+    const cost = metatypeKarmaCost(meta.id);
+    const costLabel = cost === null ? 'стоимость не задана' : `${fmt(cost)} Кармы`;
+    const priorityMode = ['priority', 'sum10'].includes(getCreation().method);
     const groupBadge = group === 'metasapient'
       ? '<span class="badge violet">Метаразумный</span>'
       : group === 'shapeshifter' ? '<span class="badge amber">Оборотень</span>' : '';
@@ -2388,22 +2400,26 @@
         <div><span>Инициатива</span><strong>${num(meta.initiativeDiceBonus) > 0 ? `+${meta.initiativeDiceBonus}к6` : 'обычная'}</strong></div>
       </div>
       <p class="meta-traits"><span class="micro">Расовые особенности</span>${esc(meta.note || 'Дополнительных особенностей нет.')}</p>
-      ${num(meta.magicMin) > 0 ? '<p class="meta-preview-foot">Природная Магия 1. Приоритет A–D в колонке Магии заменяет её значением из таблицы; на E остаётся 1.</p>' : ''}`;
+      ${showCost ? `<p class="meta-preview-foot">Стоимость метатипа: <strong>${esc(costLabel)}</strong> — уже учтена в бюджете.</p>` : ''}
+      ${priorityMode && num(meta.magicMin) > 0 ? '<p class="meta-preview-foot">Природная Магия 1. Приоритет A–D в колонке Магии заменяет её значением из таблицы; на E остаётся 1.</p>' : ''}`;
   }
 
   function metatypePickerHtml(character = state.character) {
     const selectedMeta = currentMetatype(character);
+    const showCost = metatypeCostsShown(character);
     const groupsHtml = METATYPE_GROUPS.map(group => {
       const metas = DATA.metatypes.filter(meta => metatypeGroupOf(meta) === group.id);
       if (!metas.length) return '';
       const options = metas.map(meta => {
         const selected = meta.id === selectedMeta.id;
+        const cost = metatypeKarmaCost(meta.id);
         return `<button class="meta-option${selected ? ' is-selected' : ''}" type="button" role="option" aria-selected="${selected}" data-action="choose-metatype" data-metatype-id="${esc(meta.id)}">
           <span class="meta-option-check" aria-hidden="true">${selected ? icon('check') : ''}</span>
           <span class="meta-option-body">
             <strong>${esc(meta.name)}</strong>
             <span class="meta-option-hints">${metatypeHintChipsHtml(meta, 3)}</span>
           </span>
+          ${showCost ? `<span class="meta-option-cost">${cost === null ? '—' : `${fmt(cost)} Кармы`}</span>` : ''}
         </button>`;
       }).join('');
       return `<div class="meta-option-group"><div class="meta-option-group-label">${esc(group.label)} <span>${metas.length}</span></div>${options}</div>`;
@@ -2417,7 +2433,7 @@
         <div class="meta-options" role="listbox" aria-label="Все метатипы, метаварианты, метаразумные и оборотни">${groupsHtml}</div>
         <aside class="meta-preview" id="metaPreview" aria-live="polite">${metatypePreviewHtml(selectedMeta)}</aside>
       </div>
-      <p class="meta-picker-hint">${DATA.metatypes.length} вариантов. Откройте список и наведите на метатип — появится его карточка с бонусами.</p>
+      <p class="meta-picker-hint">${DATA.metatypes.length} вариантов. Откройте список и наведите на метатип — появится его карточка с бонусами.${showCost ? ' Стоимость каждого метатипа указана в списке.' : ''}</p>
     </div>`;
   }
 
@@ -3213,6 +3229,13 @@
       </section>
       ${plan.warnings.length ? warningBox(plan.warnings) : ''}
 
+      <section class="panel point-buy-metatype-panel" id="pointBuyMetatypePanel">
+        <div class="panel-head">
+          <div><h2>Метатип <span class="badge acid">${fmt(plan.metatypeCost)} Кармы</span></h2><p>Выберите метатип прямо здесь: в списке показана стоимость каждого из ${DATA.metatypes.length} вариантов. Она уже входит в 800 Кармы; после выбора обновятся минимумы атрибутов, Грани и строка реестра.</p></div>
+        </div>
+        <div class="panel-body">${metatypePickerHtml(state.character)}</div>
+      </section>
+
       <section class="panel">
         <div class="panel-head"><div><h2>Путь и Магия</h2><p>Качество пути покупается за Карму: Маг — 30, Мистический адепт — 35, Аспектный маг — 15, Адепт — 20, Техномант — 15. Магия или Резонанс после покупки начинаются с 1.</p></div></div>
         <div class="panel-body">${creationTypePickerHtml(c, true)}</div>
@@ -3727,7 +3750,7 @@
         <div class="panel-body">
           <div class="save-note" id="matrixInventorySummary" style="margin-bottom:9px">${esc(inventorySummaryHtml(matrixEntries))}</div>
           <div class="inventory-list" id="matrixInventoryList">${inventoryListHtml(matrixEntries)}</div>
-          ${matrixCatalogHtml()}
+          <div id="matrixCatalogHost">${matrixCatalogHtml()}</div>
         </div>
       </section>`;
   }
@@ -3788,7 +3811,7 @@
         <div class="panel-body">
           <div class="save-note" id="streetInventorySummary" style="margin-bottom:9px">${esc(inventorySummaryHtml(streetEntries))}</div>
           <div class="inventory-list" id="streetInventoryList">${inventoryListHtml(streetEntries)}</div>
-          ${streetCatalogHtml()}
+          <div id="streetCatalogHost">${streetCatalogHtml()}</div>
         </div>
       </section>` : ''}
       `;
@@ -4928,18 +4951,15 @@
     }
   }
 
-  function inventoryListHtml(entries = state.character.inventory) {
-    const list = entries || [];
-    if (!list.length) return '<p class="save-note">Пока пусто. Добавьте расходники из базового набора или создайте свою позицию.</p>';
-    return list.map(entry => {
-      const catalogItem = GEAR_MISC_BY_ID.get(entry.catalogId);
-      const summary = entry.summary || catalogItem?.summary || '';
-      const rated = entry.isRated ?? catalogItem?.isRated;
-      const ratingMax = num(entry.ratingMax || catalogItem?.ratingMax, 1);
-      const ratingControl = rated
-        ? `<label class="mini-field">Рейтинг<select class="input" data-inventory-rating="${esc(entry.uid)}" aria-label="Рейтинг ${esc(entry.name)}">${Array.from({ length: Math.max(1, ratingMax) }, (_unused, index) => `<option value="${index + 1}"${index + 1 === num(entry.rating, 1) ? ' selected' : ''}>${index + 1}</option>`).join('')}</select></label>`
-        : '';
-      return `<div class="inventory-row">
+  function inventoryRowHtml(entry) {
+    const catalogItem = GEAR_MISC_BY_ID.get(entry.catalogId);
+    const summary = entry.summary || catalogItem?.summary || '';
+    const rated = entry.isRated ?? catalogItem?.isRated;
+    const ratingMax = num(entry.ratingMax || catalogItem?.ratingMax, 1);
+    const ratingControl = rated
+      ? `<label class="mini-field">Рейтинг<select class="input" data-inventory-rating="${esc(entry.uid)}" aria-label="Рейтинг ${esc(entry.name)}">${Array.from({ length: Math.max(1, ratingMax) }, (_unused, index) => `<option value="${index + 1}"${index + 1 === num(entry.rating, 1) ? ' selected' : ''}>${index + 1}</option>`).join('')}</select></label>`
+      : '';
+    return `<div class="inventory-row">
       <div class="inventory-row-head"><div><strong>${esc(entry.name)}</strong>${entry.group ? `<span class="badge" style="margin-left:6px">${esc(entry.group)}</span>` : ''}</div><div class="inventory-row-actions">${wirelessControlHtml(entry, 'inventory')}<button class="icon-btn is-danger" type="button" data-action="remove-inventory-item" data-uid="${esc(entry.uid)}" aria-label="Убрать ${esc(entry.name)}" title="Убрать">${icon('trash')}</button></div></div>
       ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
       <div class="inventory-row-fields">
@@ -4950,7 +4970,12 @@
       </div>
       ${wirelessNoteHtml(entry)}
     </div>`;
-    }).join('');
+  }
+
+  function inventoryListHtml(entries = state.character.inventory) {
+    const list = entries || [];
+    if (!list.length) return '<p class="save-note">Пока пусто. Добавьте расходники из базового набора или создайте свою позицию.</p>';
+    return list.map(entry => inventoryRowHtml(entry)).join('');
   }
 
   function inventoryModalHtml() {
@@ -5013,19 +5038,28 @@
     const rated = Boolean(item.isRated);
     const rating = rated ? clamp(int(ratingValue, 1), 1, num(item.ratingMax, 6)) : null;
     const cost = rated ? num(item.costPerRating, 0) * rating : num(item.cost, 0);
-    state.character.inventory.push({
+    const entry = {
       uid: uid('inventory'), catalogId: item.id, name: item.name, group: item.group || 'Прочее',
       qty: 1, cost, costKnown: true,
       isRated: rated, rating, ratingMax: num(item.ratingMax, 1), costPerRating: num(item.costPerRating, 0),
       note: rated ? `Цена за рейтинг ${rating}: ${fmtMoney(cost)}` : '',
       summary: item.summary || '',
       wireless: true,
-    });
+    };
+    const anchor = !inventoryModalState
+      ? [...document.querySelectorAll('[data-action="add-inventory-item"]')].find(button => button.dataset.id === itemId && button.getBoundingClientRect().height > 0) || null
+      : null;
+    const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
+    state.character.inventory.push(entry);
     saveState();
     if (inventoryModalState) renderInventoryModal();
-    else if (state.ui.activeTab === 'gear') refreshStreetGearPanel();
-    else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel();
+    else if (state.ui.activeTab === 'gear') refreshStreetGearPanel(entry);
+    else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel(entry);
     else renderView(false);
+    if (anchor && anchor.isConnected && anchorTop !== null) {
+      const delta = anchor.getBoundingClientRect().top - anchorTop;
+      if (Math.abs(delta) > 0.5) scrollMainInstantlyBy(delta);
+    }
   }
 
   function addCustomInventoryItem() {
@@ -5039,12 +5073,21 @@
     const cost = Math.max(0, num(document.getElementById('customInventoryCost')?.value, 0));
     const note = String(document.getElementById('customInventoryNote')?.value || '').trim();
     if (!Array.isArray(state.character.inventory)) state.character.inventory = [];
-    state.character.inventory.push({ uid: uid('inventory'), name, group, qty, cost, costKnown: true, note, summary: '', isRated: false, wireless: true });
+    const entry = { uid: uid('inventory'), name, group, qty, cost, costKnown: true, note, summary: '', isRated: false, wireless: true };
+    const anchor = !inventoryModalState
+      ? [...document.querySelectorAll('[data-action="add-custom-inventory-item"]')].find(button => button.getBoundingClientRect().height > 0) || null
+      : null;
+    const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
+    state.character.inventory.push(entry);
     saveState();
     if (inventoryModalState) renderInventoryModal();
-    else if (state.ui.activeTab === 'gear') refreshStreetGearPanel();
-    else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel();
+    else if (state.ui.activeTab === 'gear') refreshStreetGearPanel(entry);
+    else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel(entry);
     else renderView(false);
+    if (anchor && anchor.isConnected && anchorTop !== null) {
+      const delta = anchor.getBoundingClientRect().top - anchorTop;
+      if (Math.abs(delta) > 0.5) scrollMainInstantlyBy(delta);
+    }
   }
 
   function gearSpentValue() {
@@ -5061,12 +5104,23 @@
     if (strong) strong.textContent = fmtMoney(gearSpentValue());
   }
 
-  function refreshStreetGearPanel() {
+  function scrollMainInstantlyBy(delta) {
+    if (!delta) return;
+    const previous = main.style.scrollBehavior;
+    main.style.scrollBehavior = 'auto';
+    main.scrollTop += delta;
+    main.style.scrollBehavior = previous;
+  }
+
+  function refreshStreetGearPanel(appendEntry = null) {
     const entries = inventoryStreetList();
     const summary = document.getElementById('streetInventorySummary');
     if (summary) summary.textContent = inventorySummaryHtml(entries);
     const list = document.getElementById('streetInventoryList');
-    if (list) list.innerHTML = inventoryListHtml(entries);
+    if (list) {
+      if (appendEntry && list.querySelector('.inventory-row')) list.insertAdjacentHTML('beforeend', inventoryRowHtml(appendEntry));
+      else list.innerHTML = inventoryListHtml(entries);
+    }
     updateGearSpentSummary();
     const streetTab = document.querySelector('.gear-tab[data-tab="street"] span');
     if (streetTab) streetTab.textContent = fmt(entries.length);
@@ -5079,12 +5133,15 @@
     updateChrome();
   }
 
-  function refreshMatrixGearPanel() {
+  function refreshMatrixGearPanel(appendEntry = null) {
     const entries = inventoryMatrixList();
     const summary = document.getElementById('matrixInventorySummary');
     if (summary) summary.textContent = inventorySummaryHtml(entries);
     const list = document.getElementById('matrixInventoryList');
-    if (list) list.innerHTML = inventoryListHtml(entries);
+    if (list) {
+      if (appendEntry && list.querySelector('.inventory-row')) list.insertAdjacentHTML('beforeend', inventoryRowHtml(appendEntry));
+      else list.innerHTML = inventoryListHtml(entries);
+    }
     const box = [...document.querySelectorAll('#mainContent .summary-box')]
       .find(item => item.querySelector('.micro')?.textContent.trim() === 'Снаряжение нетраннера');
     const strong = box?.querySelector('strong');
@@ -5115,13 +5172,27 @@
   function toggleStreetCatalog() {
     state.ui.streetCatalogOpen = !state.ui.streetCatalogOpen;
     saveState();
-    renderView(false);
+    const host = document.getElementById('streetCatalogHost');
+    if (host) host.innerHTML = streetCatalogHtml();
+    const toggle = document.querySelector('[data-action="toggle-street-catalog"]');
+    if (toggle) {
+      toggle.classList.toggle('btn-primary', !state.ui.streetCatalogOpen);
+      toggle.setAttribute('aria-expanded', String(state.ui.streetCatalogOpen));
+      toggle.innerHTML = `${icon('plus')} ${state.ui.streetCatalogOpen ? 'Скрыть каталог' : 'Добавить из уличного снаряжения'}`;
+    }
   }
 
   function toggleMatrixCatalog() {
     state.ui.matrixCatalogOpen = !state.ui.matrixCatalogOpen;
     saveState();
-    renderView(false);
+    const host = document.getElementById('matrixCatalogHost');
+    if (host) host.innerHTML = matrixCatalogHtml();
+    const toggle = document.querySelector('[data-action="toggle-matrix-catalog"]');
+    if (toggle) {
+      toggle.classList.toggle('btn-primary', !state.ui.matrixCatalogOpen);
+      toggle.setAttribute('aria-expanded', String(state.ui.matrixCatalogOpen));
+      toggle.innerHTML = `${icon('plus')} ${state.ui.matrixCatalogOpen ? 'Скрыть каталог' : 'Добавить из каталога'}`;
+    }
   }
 
   function addKnowledgeEntry() {
@@ -5190,6 +5261,26 @@
     renderView(false);
   }
 
+  function refreshCyberdeckPanel() {
+    const panel = document.getElementById('cyberdeckPanel');
+    if (panel) {
+      const holder = document.createElement('div');
+      holder.innerHTML = cyberdeckSectionHtml();
+      if (holder.firstElementChild) panel.replaceWith(holder.firstElementChild);
+    }
+    const ch = state.character;
+    const matrixEntries = inventoryMatrixList();
+    for (const box of document.querySelectorAll('#mainContent .summary-strip .summary-box')) {
+      const strong = box.querySelector('strong');
+      if (!strong) continue;
+      const label = box.querySelector('.micro')?.textContent.trim();
+      if (label === 'Кибердеки') strong.innerHTML = `${ch.cyberdecks.length} <small>${plural(ch.cyberdecks.length, ['дека', 'деки', 'дек'])}</small>`;
+      else if (label === 'Снаряжение нетраннера') strong.innerHTML = `${matrixEntries.length} <small>${plural(matrixEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`;
+      else if (label === 'Стоимость Матрицы') strong.textContent = fmtMoney(matrixCostValue());
+    }
+    updateChrome();
+  }
+
   function addCyberdeckFromCatalog(deckId) {
     const deck = CYBERDECKS_BY_ID.get(deckId);
     if (!deck) return;
@@ -5197,8 +5288,17 @@
       showToast('Эта кибердека уже есть в списке', 'info');
       return;
     }
+    const anchor = [...document.querySelectorAll('[data-action="add-cyberdeck"]')].find(button => button.dataset.id === deckId && button.getBoundingClientRect().height > 0) || null;
+    const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
     if (!addCatalogItem(deck)) return;
-    renderView(false);
+    refreshCyberdeckPanel();
+    if (anchorTop !== null) {
+      const nextAnchor = [...document.querySelectorAll('[data-action="add-cyberdeck"]')].find(button => button.dataset.id === deckId && button.getBoundingClientRect().height > 0);
+      if (nextAnchor) {
+        const delta = nextAnchor.getBoundingClientRect().top - anchorTop;
+        if (Math.abs(delta) > 0.5) scrollMainInstantlyBy(delta);
+      }
+    }
   }
 
   function diceRollOne() {
@@ -6025,6 +6125,11 @@
       if (nav.dataset.jump === 'special') {
         window.requestAnimationFrame(() => {
           document.getElementById('specialAttributesPanel')?.scrollIntoView({ block: 'start' });
+        });
+      }
+      if (nav.dataset.jump === 'metatype') {
+        window.requestAnimationFrame(() => {
+          document.getElementById('pointBuyMetatypePanel')?.scrollIntoView({ block: 'start' });
         });
       }
       return;

@@ -7751,3 +7751,35 @@ textarea::placeholder {
     padding: 12px 11px;
   }
 }
+
+/* Point Buy: metatype prices in every picker and the picker on the creation page. */
+@media screen {
+  .meta-option-cost {
+    flex: none;
+    align-self: flex-start;
+    margin-left: auto;
+    padding: 2px 6px;
+    color: var(--acid);
+    background: rgba(var(--accent-rgb), 0.08);
+    border: 1px solid rgba(var(--accent-rgb), 0.18);
+    border-radius: 5px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .point-buy-metatype-panel .panel-body {
+    padding-top: 4px;
+  }
+}
+
+@media screen and (max-width: 520px) {
+  .meta-option {
+    flex-wrap: wrap;
+  }
+
+  .meta-option-cost {
+    margin-left: 21px;
+  }
+}

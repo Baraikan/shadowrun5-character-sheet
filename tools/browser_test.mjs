@@ -764,6 +764,14 @@ async function testFlow() {
     return { method: c.method, type: c.type, budget: budget?.dataset.pointbuyBudget || '', spent: budget?.dataset.pointbuySpent || '', remaining: budget?.dataset.pointbuyRemaining || '', lines: document.querySelectorAll('.point-buy-line').length, typeCosts: [...document.querySelectorAll('.creation-type-cost')].map(node => node.textContent.trim()), priorityPanel: Boolean(document.getElementById('priorityPoints')), overflow: document.documentElement.scrollWidth - window.innerWidth };
   })()`);
   check('Создан пустой лист «Покупка за Очки»: 800 Кармы, путь «Без магии», реестр из 13 строк', pointBuyStart.method === 'pointbuy' && pointBuyStart.type === 'mundane' && pointBuyStart.budget === '800' && pointBuyStart.spent === '0' && pointBuyStart.remaining === '800' && pointBuyStart.lines === 13 && pointBuyStart.typeCosts.length === 6 && pointBuyStart.typeCosts.includes('30 Кармы') && !pointBuyStart.priorityPanel && pointBuyStart.overflow <= 1, JSON.stringify(pointBuyStart));
+  const pointBuyMetatypePanel = await evaluate(`(() => {
+    const panel = document.getElementById('pointBuyMetatypePanel');
+    const options = [...document.querySelectorAll('#pointBuyMetatypePanel .meta-option')];
+    const costs = options.map(option => option.querySelector('.meta-option-cost')?.textContent.trim() || '');
+    const costOf = id => options.find(option => option.dataset.metatypeId === id)?.querySelector('.meta-option-cost')?.textContent.trim() || '';
+    return { panel: Boolean(panel), options: options.length, allPriced: costs.length === 36 && costs.every(cost => /^\\d+ Кармы$/.test(cost)), human: costOf('meta-human'), elf: costOf('meta-elf'), troll: costOf('meta-troll'), leonin: costOf('meta-extra-31') };
+  })()`);
+  check('На странице «Покупка за Очки» есть выбор метатипа, и у всех 36 вариантов показана цена', pointBuyMetatypePanel.panel && pointBuyMetatypePanel.options === 36 && pointBuyMetatypePanel.allPriced && pointBuyMetatypePanel.human === '0 Кармы' && pointBuyMetatypePanel.elf === '40 Кармы' && pointBuyMetatypePanel.troll === '90 Кармы' && pointBuyMetatypePanel.leonin === '160 Кармы', JSON.stringify(pointBuyMetatypePanel));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
   await screenshot('45-pointbuy-creation.png');
 
@@ -774,6 +782,8 @@ async function testFlow() {
     return { heading: [...document.querySelectorAll('#mainContent h2')].map(node => node.textContent.trim()).find(text => text.includes('Покупка за Очки')) || '', cards, allZero: cards.every(card => card.used === '0'), headingBadge: document.querySelector('.character-counters-panel .badge')?.textContent.trim() || '' };
   })()`);
   check('На вкладке «Персонаж» для Покупки за Очки показываются кармовые счётчики вместо счётчиков приоритетов', pointBuyCounters.heading && pointBuyCounters.cards.length === 7 && pointBuyCounters.cards.some(card => card.id === 'pb-attributes') && pointBuyCounters.allZero && pointBuyCounters.headingBadge.includes('800'), JSON.stringify(pointBuyCounters));
+  const pointBuyCharacterMetaCosts = await evaluate(`({ options: document.querySelectorAll('#metatypePicker .meta-option').length, priced: document.querySelectorAll('#metatypePicker .meta-option .meta-option-cost').length })`);
+  check('Стоимость всех метатипов видна и в списке метапикера на вкладке «Персонаж»', pointBuyCharacterMetaCosts.options === 36 && pointBuyCharacterMetaCosts.priced === 36, JSON.stringify(pointBuyCharacterMetaCosts));
   await setValue('[data-num-bind="attributes.body"]', '3', 'change');
   await sleep(140);
   const pointBuyBody = await evaluate(`(() => {
@@ -781,12 +791,15 @@ async function testFlow() {
     return { used: card?.dataset.budgetUsed || '', badge: document.querySelector('.character-counters-panel .badge')?.textContent.trim() || '' };
   })()`);
   check('Покупка за Очки считает повышение Тела с 1 до 3 в 25 Кармы (10 + 15)', pointBuyBody.used === '25' && pointBuyBody.badge.includes('775'), JSON.stringify(pointBuyBody));
-  await click('.meta-trigger');
-  await waitFor("!!document.querySelector('[data-metatype-id=\"meta-elf\"]')", 'metatype menu for Point Buy');
-  await click('[data-metatype-id="meta-elf"]');
-  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.metatype === 'meta-elf'", 'Point Buy elf metatype');
   await click('#mainNav [data-nav="creation"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Покупка за Очки'", 'Point Buy creation after metatype');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Покупка за Очки'", 'Point Buy creation before metatype');
+  await click('#pointBuyMetatypePanel .meta-trigger');
+  await waitFor("!!document.querySelector('#pointBuyMetatypePanel [data-metatype-id=\"meta-elf\"]')", 'metatype menu on Point Buy creation page');
+  await screenshot('79-pointbuy-metatype-picker.png');
+  await click('#pointBuyMetatypePanel [data-metatype-id="meta-elf"]');
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.metatype === 'meta-elf'", 'Point Buy elf metatype from creation page');
+  const pointBuyMetaPick = await evaluate(`(() => ({ title: document.querySelector('.view-title')?.textContent || '', panel: Boolean(document.getElementById('pointBuyMetatypePanel')), selected: document.querySelector('#pointBuyMetatypePanel .meta-option.is-selected')?.dataset.metatypeId || '', trigger: document.querySelector('#pointBuyMetatypePanel .meta-trigger-copy strong')?.textContent || '' }))()`);
+  check('Метатип выбирается прямо на странице создания, без ухода на вкладку «Персонаж»', pointBuyMetaPick.title === 'Создание: Покупка за Очки' && pointBuyMetaPick.panel && pointBuyMetaPick.selected === 'meta-elf' && pointBuyMetaPick.trigger === 'Эльф', JSON.stringify(pointBuyMetaPick));
   const pointBuyElf = await evaluate(`(() => {
     const line = document.querySelector('.point-buy-line[data-pointbuy-line="metatype"]');
     const budget = document.getElementById('pointBuyBudget');
@@ -1463,10 +1476,13 @@ async function testFlow() {
     const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость снаряжения');
     return Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10);
   })()`);
+  await evaluate("window.__streetOpenView = document.querySelector('.view')");
   await click('[data-action="toggle-street-catalog"]');
   await waitFor("!!document.getElementById('streetResults')", 'street catalog opened');
   const streetOpen = await evaluate(`({ results: document.querySelectorAll('#streetResults .street-gear-result').length, groups: document.querySelectorAll('#streetGroup option').length, description: document.querySelector('#streetResults .street-gear-result p')?.textContent.trim() || '', expanded: document.querySelector('[data-action="toggle-street-catalog"]')?.getAttribute('aria-expanded') })`);
   check('Каталог уличного снаряжения раскрывается и показывает категории с описаниями', streetOpen.results > 60 && streetOpen.groups > 6 && streetOpen.description.length > 30 && streetOpen.expanded === 'true', JSON.stringify({ results: streetOpen.results, groups: streetOpen.groups, description: streetOpen.description.slice(0, 70) }));
+  const streetOpenInPlace = await evaluate(`({ sameView: document.querySelector('.view') === window.__streetOpenView, entering: !!document.querySelector('.view.is-entering') })`);
+  check('Каталог уличного снаряжения раскрывается на месте, не пересобирая всю страницу', streetOpenInPlace.sameView, JSON.stringify(streetOpenInPlace));
   await setValue('#streetSearch', 'гекк');
   await sleep(120);
   const geckoRow = await evaluate(`(() => {
@@ -1476,10 +1492,20 @@ async function testFlow() {
   check('Поиск находит перчатки геккона и показывает описание', Boolean(geckoRow) && /клея|поверхность/i.test(geckoRow.summary), JSON.stringify(geckoRow && { name: geckoRow.name, summary: geckoRow.summary.slice(0, 90) }));
   const streetScrollBefore = await evaluate(`(() => {
     const row = [...document.querySelectorAll('#streetResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.includes('Перчатки геккона'));
+    const mainEl = document.getElementById('mainContent');
+    const previous = mainEl.style.scrollBehavior;
+    mainEl.style.scrollBehavior = 'auto';
     row?.scrollIntoView({ block: 'center' });
-    return document.getElementById('mainContent').scrollTop;
+    const top = mainEl.scrollTop;
+    mainEl.style.scrollBehavior = previous;
+    return top;
   })()`);
-  await sleep(140);
+  await sleep(90);
+  const streetAnchorBefore = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#streetResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.includes('Перчатки геккона'));
+    const button = row?.querySelector('[data-action="add-inventory-item"]');
+    return button ? button.getBoundingClientRect().top : null;
+  })()`);
   await evaluate(`(() => {
     const row = [...document.querySelectorAll('#streetResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.includes('Перчатки геккона'));
     row?.querySelector('[data-action="add-inventory-item"]')?.click();
@@ -1488,6 +1514,11 @@ async function testFlow() {
   await sleep(160);
   const streetScrollAfter = await evaluate("document.getElementById('mainContent').scrollTop");
   check('Добавление уличного снаряжения не прокручивает страницу наверх', streetScrollAfter >= streetScrollBefore - 2 && streetScrollAfter - streetScrollBefore < 200, JSON.stringify({ before: streetScrollBefore, after: streetScrollAfter }));
+  const streetAnchorAfter = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#streetResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.includes('Перчатки геккона'));
+    return row?.querySelector('[data-action="add-inventory-item"]')?.getBoundingClientRect().top ?? null;
+  })()`);
+  check('Добавленная строка не сдвигает нажатую карточку каталога: позиция карточки сохраняется', streetAnchorBefore !== null && streetAnchorAfter !== null && Math.abs(streetAnchorAfter - streetAnchorBefore) <= 1, JSON.stringify({ before: streetAnchorBefore, after: streetAnchorAfter, scrollBefore: streetScrollBefore, scrollAfter: streetScrollAfter }));
   const gearAdded = await evaluate(`(() => {
     const ch = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
     const entry = ch.inventory?.[0] || null;
@@ -1526,7 +1557,8 @@ async function testFlow() {
   check('Стоимость уличного снаряжения входит в стоимость снаряжения', junkClosed.total - gearTotalBefore === 550 && junkClosed.tab.includes('2'), JSON.stringify({ before: gearTotalBefore, ...junkClosed }));
   await click('[data-action="toggle-street-catalog"]');
   await sleep(120);
-  check('Каталог уличного снаряжения сворачивается обратно', await evaluate("!document.getElementById('streetResults') && document.querySelector('[data-action=\"toggle-street-catalog\"]')?.getAttribute('aria-expanded') === 'false'"));
+  const streetClosed = await evaluate(`({ resultsGone: !document.getElementById('streetResults'), expanded: document.querySelector('[data-action="toggle-street-catalog"]')?.getAttribute('aria-expanded') === 'false', sameView: document.querySelector('.view') === window.__streetOpenView, entering: !!document.querySelector('.view.is-entering') })`);
+  check('Каталог уличного снаряжения сворачивается обратно без пересоздания страницы', streetClosed.resultsGone && streetClosed.expanded && streetClosed.sameView, JSON.stringify(streetClosed));
 
   // --- Armor modifications and cyberdeck workspace ---
   await reloadToDemo();
@@ -1580,6 +1612,19 @@ async function testFlow() {
     return { panel: Boolean(document.getElementById('cyberdeckPanel')), count: decks.length, descriptions: decks.filter(deck => (deck.summary || '').length > 30).length, cards: document.querySelectorAll('.cyberdeck-catalog-card').length, hasChars: [...new Set(decks.flatMap(deck => [deck.attack, deck.sleaze, deck.dataProcessing, deck.firewall, deck.programs]))].every(value => typeof value === 'number'), gearPanel: Boolean(document.getElementById('matrixGearPanel')) };
   })()`);
   check('Для нетраннера есть отдельная вкладка с каталогом кибердек, характеристиками и снаряжением', deckCatalog.panel && deckCatalog.gearPanel && deckCatalog.count === 9 && deckCatalog.descriptions === 9 && deckCatalog.cards === 9 && deckCatalog.hasChars, JSON.stringify(deckCatalog));
+  const deckAnchor = await evaluate(`(() => {
+    const mainEl = document.getElementById('mainContent');
+    const previous = mainEl.style.scrollBehavior;
+    mainEl.style.scrollBehavior = 'auto';
+    const button = document.querySelector('[data-action="add-cyberdeck"][data-id="sr5-cyberdeck-01"]');
+    button?.scrollIntoView({ block: 'center' });
+    const top = mainEl.scrollTop;
+    const rect = button?.getBoundingClientRect();
+    mainEl.style.scrollBehavior = previous;
+    window.__matrixViewBefore = document.querySelector('.view');
+    return { scrollTop: top, buttonTop: rect?.top ?? null };
+  })()`);
+  await sleep(90);
   const deckTotalBefore = await evaluate(`(() => { const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость Матрицы'); return Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10); })()`);
   await click('[data-action="add-cyberdeck"][data-id="sr5-cyberdeck-01"]');
   await sleep(150);
@@ -1591,9 +1636,17 @@ async function testFlow() {
     return { count: ch.cyberdecks?.length, name: deck?.name, deviceRating: deck?.deviceRating, attack: deck?.attack, cost: deck?.cost, summary: deck?.summary || '', activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav, total: Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10), disabled: document.querySelector('[data-action="add-cyberdeck"][data-id="sr5-cyberdeck-01"]')?.disabled };
   })()`);
   check('Кибердека добавляется в отдельную вкладку декера и в стоимость Матрицы', deckAfter.count === 1 && deckAfter.name === 'Эрика МЦД-1' && deckAfter.deviceRating === 1 && deckAfter.attack === 4 && deckAfter.cost === 49500 && deckAfter.summary.length > 30 && deckAfter.activeTab === 'matrix' && deckAfter.total - deckTotalBefore === 49500 && deckAfter.disabled, JSON.stringify({ count: deckAfter.count, name: deckAfter.name, attack: deckAfter.attack, totalDelta: deckAfter.total - deckTotalBefore, disabled: deckAfter.disabled }));
+  const deckStability = await evaluate(`(() => {
+    const button = document.querySelector('[data-action="add-cyberdeck"][data-id="sr5-cyberdeck-01"]');
+    return { sameView: document.querySelector('.view') === window.__matrixViewBefore, entering: !!document.querySelector('.view.is-entering'), scrollTop: document.getElementById('mainContent').scrollTop, buttonTop: button?.getBoundingClientRect().top ?? null };
+  })()`);
+  check('Добавление кибердеки обновляет только её раздел: страница не мигает и не возвращается наверх', deckStability.sameView && deckStability.scrollTop > 100 && deckAnchor.buttonTop !== null && deckStability.buttonTop !== null && Math.abs(deckStability.buttonTop - deckAnchor.buttonTop) <= 4, JSON.stringify({ anchor: deckAnchor, after: deckStability }));
   await screenshot('31-cyberdeck.png');
+  await evaluate("window.__matrixCatalogView = document.querySelector('.view')");
   await click('[data-action="toggle-matrix-catalog"]');
   await waitFor("!!document.getElementById('matrixResults')", 'matrix catalog opened');
+  const matrixOpenInPlace = await evaluate(`({ sameView: document.querySelector('.view') === window.__matrixCatalogView, entering: !!document.querySelector('.view.is-entering') })`);
+  check('Каталог Матрицы раскрывается на месте, без перерисовки всей страницы', matrixOpenInPlace.sameView, JSON.stringify(matrixOpenInPlace));
   await setValue('#matrixSearch', 'Метка безопасности');
   await sleep(120);
   const matrixTag = await evaluate(`(() => {
@@ -1601,6 +1654,18 @@ async function testFlow() {
     return row ? { present: true, summary: row.querySelector('p')?.textContent.trim() || '' } : { present: false };
   })()`);
   check('Снаряжение нетраннера содержит метки безопасности с описанием', matrixTag.present && matrixTag.summary.length > 20, JSON.stringify(matrixTag));
+  const matrixAnchorBefore = await evaluate(`(() => {
+    const mainEl = document.getElementById('mainContent');
+    const previous = mainEl.style.scrollBehavior;
+    mainEl.style.scrollBehavior = 'auto';
+    const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Метка безопасности');
+    row?.scrollIntoView({ block: 'center' });
+    const top = mainEl.scrollTop;
+    const rect = row?.querySelector('[data-action="add-inventory-item"]')?.getBoundingClientRect();
+    mainEl.style.scrollBehavior = previous;
+    return { scrollTop: top, buttonTop: rect?.top ?? null };
+  })()`);
+  await sleep(90);
   await evaluate(`(() => {
     const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Метка безопасности');
     row?.querySelector('[data-action="add-inventory-item"]')?.click();
@@ -1613,6 +1678,11 @@ async function testFlow() {
     return { rows: document.querySelectorAll('#matrixInventoryList .inventory-row').length, names: matrixItems.map(item => item.name) };
   })()`);
   check('Метка безопасности попадает в инвентарь Матрицы, а не в уличное снаряжение', matrixInventory.rows === 1 && matrixInventory.names.includes('Метка безопасности'), JSON.stringify(matrixInventory));
+  const matrixAnchorAfter = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Метка безопасности');
+    return { buttonTop: row?.querySelector('[data-action="add-inventory-item"]')?.getBoundingClientRect().top ?? null, sameView: document.querySelector('.view') === window.__matrixCatalogView, entering: !!document.querySelector('.view.is-entering'), scrollTop: document.getElementById('mainContent').scrollTop };
+  })()`);
+  check('Добавление метки Матрицы не перерисовывает страницу и не сдвигает нажатую карточку', matrixAnchorBefore.buttonTop !== null && matrixAnchorAfter.buttonTop !== null && Math.abs(matrixAnchorAfter.buttonTop - matrixAnchorBefore.buttonTop) <= 1 && matrixAnchorAfter.sameView, JSON.stringify({ ...matrixAnchorBefore, ...matrixAnchorAfter }));
 
   // --- Knowledge/languages tab ---
   await reloadToDemo();
