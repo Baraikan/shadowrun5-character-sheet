@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e1215">
+  <meta name="description" content="Удобный русскоязычный лист персонажа Shadowrun 5 с каталогом опций из семи книг.">
+  <title>Теневой лист — Shadowrun 5</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23e4b66a' d='M32 2 58 16v32L32 62 6 48V16z'/%3E%3Cpath fill='%230e1215' d='M21 20h23v7H30v6h12v7H30v12h-9z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="icon-btn mobile-menu" id="menuToggle" type="button" aria-label="Открыть меню" aria-controls="sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <button class="brand" type="button" data-nav="overview" aria-label="Теневой лист — на главную">
+        <span class="brand-mark" aria-hidden="true"><span>5</span></span>
+        <span class="brand-copy">
+          <strong>ТЕНЕВОЙ ЛИСТ</strong>
+          <small>Shadowrun 5 · лист персонажа</small>
+        </span>
+      </button>
+      <div class="topbar-context" id="topbarContext" aria-live="polite"></div>
+      <div class="topbar-actions">
+        <button class="btn btn-primary topbar-dice" type="button" data-action="open-dice" title="Открыть броскомод" aria-label="Бросить кубики">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="8.5" cy="15.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/></svg>
+          <span>Кубики</span>
+        </button>
+        <span class="save-pill" id="savePill" role="status" aria-live="polite"><span class="save-dot" aria-hidden="true"></span><span id="saveText">Сохранено</span></span>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="open-import" title="Загрузить лист из JSON" aria-label="Импорт">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3"/></svg>
+          <span>Импорт</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="export" title="Скачать лист в JSON" aria-label="Экспорт">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 14v6h14v-6"/></svg>
+          <span>Экспорт</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="print" title="Печать текущего представления" aria-label="Печать">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>
+          <span>Печать</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="sidebar-scrim" id="sidebarScrim"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Навигация по листу">
+      <div class="sidebar-character" id="sidebarCharacter"></div>
+      <nav class="main-nav" id="mainNav" aria-label="Разделы листа"></nav>
+      <div class="sidebar-foot">
+        <p class="sidebar-footnote">Неофициальный лист для домашних игр. Данные — из ваших PDF-книг, стр. указаны по нумерации PDF.</p>
+        <div class="sidebar-version">SR5 · локальная версия 1.0</div>
+      </div>
+    </aside>
+
+    <main class="content" id="mainContent" tabindex="-1"></main>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div class="toast-root" id="toastRoot" aria-live="polite" aria-atomic="true"></div>
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+  <script src="data/catalog.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

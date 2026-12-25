@@ -1,0 +1,17 @@
+# Source books and archives — not part of the application source.
+/*.pdf
+/*.rar
+
+# Test and build by-products.
+tools/_browser/
+tools/_theme_browser/
+tools/_tmp_*.log
+tools/__pycache__/
+android/build/
+android/.gradle/
+android/app/build/
+*.pyc
+
+# Local OS and editor files.
+.DS_Store
+Thumbs.db
