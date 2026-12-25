@@ -815,6 +815,370 @@
     return normalizeCharacter(character);
   }
 
+  // Four hand-built, rules-valid sheets that explain one creation method each.
+  // They are ordinary characters, not snapshots: the same planners and budgets
+  // validate them as any player's sheet.
+  function exampleAddKnowledge(character, name, category, rating, spec = '') {
+    character.knowledge.push({
+      uid: uid('knowledge'), name, category,
+      attribute: ['Академическое', 'Профессиональное'].includes(category) ? 'logic' : 'intuition',
+      rating, spec, note: '',
+    });
+  }
+
+  function exampleAddContact(character, name, role, connection, loyalty) {
+    character.contacts.push({ uid: uid('contact'), name, role, connection, loyalty });
+  }
+
+  function exampleSpendRemainingKarma(character, options = {}) {
+    const caps = options.attributeCaps || {};
+    for (const attr of options.attributeOrder || []) {
+      const meta = currentMetatype(character);
+      const cap = Math.min(num(caps[attr], num(meta.attrs[attr].max)), num(meta.attrs[attr].max));
+      while (num(character.attributes[attr]) < cap) {
+        const plan = computeCreationPlan(character);
+        if (plan.warnings.length || num(plan.remaining) <= 0) break;
+        character.attributes[attr] = num(character.attributes[attr]) + 1;
+        const after = computeCreationPlan(character);
+        if (after.warnings.length || after.remaining < 0) {
+          character.attributes[attr] = num(character.attributes[attr]) - 1;
+          break;
+        }
+      }
+    }
+    for (const name of options.skillOrder || []) {
+      const catalogSkill = (DATA.skills || []).find(skill => norm(skill.name) === norm(name));
+      if (!catalogSkill) continue;
+      let entry = character.skills.find(skill => norm(skill.name) === norm(name));
+      const created = !entry;
+      if (created) {
+        entry = makeEntry(catalogSkill, { rating: 0 });
+        if (!entry) continue;
+        character.skills.push(entry);
+      }
+      while (num(entry.rating) < 6) {
+        const plan = computeCreationPlan(character);
+        if (plan.warnings.length || num(plan.remaining) <= 0) break;
+        const oldRating = num(entry.rating);
+        entry.rating = oldRating + 1;
+        const after = computeCreationPlan(character);
+        const accepted = after.warnings.length === 0 && after.remaining >= 0
+          && num(after.remaining) < num(plan.remaining);
+        if (!accepted) {
+          entry.rating = oldRating;
+          break;
+        }
+      }
+      if (created && num(entry.rating) === 0) character.skills = character.skills.filter(skill => skill !== entry);
+    }
+    return computeCreationPlan(character);
+  }
+
+  function buildPriorityExample() {
+    const character = createBlankCharacter();
+    Object.assign(character, {
+      name: 'Илья Ветров', alias: 'Замок',
+      concept: 'Бывший корпоративный телохранитель, который прикрывает людей и не задаёт лишних вопросов. Предпочитает решить дело без крови, но готов к худшему.',
+      metatype: 'meta-human', ageSex: '34 года · мужчина', home: 'Детройт',
+      edge: 7, magic: 0, resonance: 0, nuyenBalance: 70000,
+      attributes: { body: 4, agility: 5, reaction: 4, strength: 4, willpower: 4, logic: 3, intuition: 4, charisma: 4 },
+    });
+    character.creation.method = 'priority';
+    character.creation.type = 'mundane';
+    character.creation.priorities = { metatype: 'C', attributes: 'A', magic: 'E', skills: 'B', resources: 'D' };
+    character.creation.karmaToNuyen = 10;
+
+    addDemoEntry(character, 'qualities', 'quality', 'Счастливчик');
+    addDemoEntry(character, 'qualities', 'quality', 'Котоподобный', { note: 'Тихая походка и цепкие инстинкты бывшего охранника' });
+    addDemoEntry(character, 'qualities', 'quality', 'Амбидекстр');
+    addDemoEntry(character, 'qualities', 'quality', 'Социальный Стресс', { note: 'Теряется на официальных приёмах и светских раутах' });
+
+    randomAddGroupEntry(character, DATA.skillGroups.find(group => group.name === 'Огнестрельное оружие'), 5);
+    for (const [name, rating] of [
+      ['Скрытность', 5], ['Клинки', 5], ['Безоружный Бой', 4], ['Проницательность', 4],
+      ['Гимнастика', 4], ['Запугивание', 3], ['Этикет', 3], ['Переговоры', 3],
+      ['Пилотирование Наземных Машин', 2], ['Бег', 1], ['Первая Помощь', 1], ['Хакинг', 1],
+    ]) addDemoEntry(character, 'skills', 'skill', name, { rating });
+
+    exampleAddKnowledge(character, 'Английский', 'Язык', 6, 'Родной язык');
+    exampleAddKnowledge(character, 'Русский', 'Язык', 3);
+    exampleAddKnowledge(character, 'Корпоративная безопасность', 'Профессиональное', 3);
+    exampleAddKnowledge(character, 'Уличные слухи', 'Уличное', 2);
+
+    addDemoEntry(character, 'vehicles', 'vehicle', 'Минотавр', { note: 'Служебный внедорожник на каждый выезд' });
+    addDemoEntry(character, 'vehicles', 'vehicle', 'Мираж', { note: 'Быстрый городской мотоцикл' });
+    addDemoEntry(character, 'weapons', 'weapon', 'Арес Лайт Фаер 75', { note: 'Основной пистолет' });
+    addDemoEntry(character, 'weapons', 'weapon', 'Боевой нож', { note: 'Запасной вариант в ближнем бою' });
+    addDemoEntry(character, 'armor', 'armor', 'Бронекуртка', { note: 'Тёмно-серый, с карманами для запасных обойм' });
+    addDemoEntry(character, 'augments', 'cyberware', 'Смартлинк', { note: 'Подключён к умным линзам' });
+
+    exampleAddContact(character, 'Вера Стеклова', 'Бывший офицер корпоративной безопасности', 4, 3);
+    exampleAddContact(character, 'Кирилл «Проводник»', 'Уличный риелтор и посредник', 3, 2);
+
+    const plan = computeCreationPlan(character);
+    character.karmaBalance = plan.karmaBalance;
+    return character;
+  }
+
+  function buildSum10Example() {
+    const character = createBlankCharacter();
+    Object.assign(character, {
+      name: 'Вера Кузнецова', alias: 'Пломба',
+      concept: 'Дварф-дешифровщица и оператор дронов. Верит в резервные копии, тишину и в то, что у каждого плана должен быть план Б.',
+      metatype: 'meta-dwarf', ageSex: '47 лет · женщина', home: 'Сиэтл, Такома',
+      edge: 2, magic: 0, resonance: 0, nuyenBalance: 140000,
+      attributes: { body: 5, agility: 3, reaction: 3, strength: 3, willpower: 3, logic: 5, intuition: 4, charisma: 3 },
+    });
+    character.creation.method = 'sum10';
+    character.creation.type = 'mundane';
+    character.creation.priorities = { metatype: 'C', attributes: 'C', magic: 'E', skills: 'A', resources: 'C' };
+
+    addDemoEntry(character, 'qualities', 'quality', 'Аналитический Ум');
+    addDemoEntry(character, 'qualities', 'quality', 'Счастливчик');
+    addDemoEntry(character, 'qualities', 'quality', 'Быстрое Исцеление');
+
+    randomAddGroupEntry(character, DATA.skillGroups.find(group => group.name === 'Электроника'), 5);
+    randomAddGroupEntry(character, DATA.skillGroups.find(group => group.name === 'Взлом'), 5);
+    for (const [name, rating] of [
+      ['Проницательность', 5], ['Скрытность', 5], ['Пилотирование Наземных Машин', 5],
+      ['Пилотирование Воздушных Судов', 4], ['Пилотирование Шагателей', 4],
+      ['Промышленная Механика', 4], ['Автомеханика', 4], ['Навигация', 3],
+      ['Первая Помощь', 3], ['Этикет', 3], ['Переговоры', 3], ['Обман', 3],
+    ]) addDemoEntry(character, 'skills', 'skill', name, { rating });
+
+    exampleAddKnowledge(character, 'Английский', 'Язык', 6, 'Родной язык');
+    exampleAddKnowledge(character, 'Матрица', 'Профессиональное', 4);
+    exampleAddKnowledge(character, 'Корпоративная политика', 'Уличное', 3);
+    exampleAddKnowledge(character, 'Дроны', 'Профессиональное', 3);
+    exampleAddKnowledge(character, 'История', 'Академическое', 2);
+
+    const deck = (DATA.cyberdecks || []).find(item => item.name === 'Микродек Саммит');
+    if (deck) {
+      const deckEntry = makeEntry(deck, { note: 'Рабочая дека для взлома и защиты' });
+      if (deckEntry) character.cyberdecks.push(deckEntry);
+    }
+    addDemoEntry(character, 'vehicles', 'drone', 'Нептун', { note: 'Разведывательный дрон' });
+    addDemoEntry(character, 'vehicles', 'vehicle', 'Гофер', { note: 'Рабочая машина для выездов' });
+    addDemoEntry(character, 'vehicles', 'vehicle', 'Мираж', { note: 'Личный городской мотоцикл' });
+    addDemoEntry(character, 'weapons', 'weapon', 'Арес Лайт Фаер 75', { note: 'Компактный пистолет на всякий случай' });
+    addDemoEntry(character, 'weapons', 'weapon', 'Боевой нож', { note: 'Последний аргумент' });
+    addDemoEntry(character, 'armor', 'armor', 'Бронекуртка', { note: 'Лёгкая защита для полевой работы' });
+
+    exampleAddContact(character, 'Ханна Ли', 'Фиксер и поставщик заказов', 4, 3);
+    character.karmaBalance = computeCreationPlan(character).karmaBalance;
+    return character;
+  }
+
+  function buildPointBuyExample() {
+    const character = createBlankCharacter();
+    Object.assign(character, {
+      name: 'Тимур Сафин', alias: 'Кремень',
+      concept: 'Орк-адепт и бывший спасатель с окраин. Вкладывает Карму в собственное тело и рефлексы: спасать надо успеть раньше, чем приедет поддержка.',
+      metatype: 'meta-ork', ageSex: '28 лет · мужчина', home: 'Сиэтл, Оберн',
+      edge: 4, magic: 4, resonance: 0,
+      attributes: { body: 5, agility: 6, reaction: 4, strength: 5, willpower: 4, logic: 2, intuition: 4, charisma: 2 },
+    });
+    character.creation.method = 'pointbuy';
+    character.creation.type = 'adept';
+
+    addDemoEntry(character, 'qualities', 'quality', 'Котоподобный');
+    addDemoEntry(character, 'qualities', 'quality', 'Быстрое Исцеление');
+    addDemoEntry(character, 'qualities', 'quality', 'Амбидекстр');
+    addDemoEntry(character, 'qualities', 'quality', 'Кодекс Чести', { note: 'Не вредить гражданским и не добивать лежачих' });
+
+    for (const [name, rating, spec] of [
+      ['Безоружный Бой', 5, ''], ['Клинки', 4, 'Мечи'], ['Скрытность', 4, 'Городская среда'],
+      ['Проницательность', 4, 'Мотивы'], ['Гимнастика', 3, ''], ['Бег', 3, ''],
+      ['Запугивание', 3, ''], ['Первая Помощь', 2, ''], ['Пилотирование Наземных Машин', 2, ''],
+      ['Переговоры', 1, ''], ['Этикет', 1, ''],
+    ]) addDemoEntry(character, 'skills', 'skill', name, { rating, spec });
+
+    exampleAddKnowledge(character, 'Английский', 'Язык', 6);
+    exampleAddKnowledge(character, 'Банды', 'Уличное', 3);
+    exampleAddKnowledge(character, 'Травматология', 'Профессиональное', 2);
+    exampleAddKnowledge(character, 'Уличная кухня', 'Занимательное', 1);
+
+    addDemoEntry(character, 'powers', 'power', 'Боевое Чутьё', { rating: 4 });
+    addDemoEntry(character, 'powers', 'power', 'Кинесика', { rating: 4 });
+    addDemoEntry(character, 'powers', 'power', 'Улучшенные Чувства', { rating: 4 });
+
+    addDemoEntry(character, 'weapons', 'weapon', 'Боевой нож');
+    addDemoEntry(character, 'weapons', 'weapon', 'Арес Лайт Фаер 75');
+    addDemoEntry(character, 'armor', 'armor', 'Бронекуртка');
+    addDemoEntry(character, 'vehicles', 'vehicle', 'Гофер', { note: 'Машина для выездов' });
+    addDemoEntry(character, 'vehicles', 'vehicle', 'Мираж', { note: 'Городской мотоцикл' });
+    addDemoEntry(character, 'augments', 'cyberware', 'Смартлинк');
+
+    exampleAddContact(character, 'Доктор Пилюля', 'Подпольный врач', 3, 3);
+
+    exampleSpendRemainingKarma(character, {
+      attributeOrder: [],
+      skillOrder: [
+        'Безоружный Бой', 'Клинки', 'Скрытность', 'Проницательность', 'Гимнастика',
+        'Бег', 'Запугивание', 'Первая Помощь', 'Пилотирование Наземных Машин',
+        'Переговоры', 'Этикет',
+      ],
+    });
+    return character;
+  }
+
+  function buildLifeExample() {
+    const character = createBlankCharacter();
+    Object.assign(character, {
+      name: 'Диана Ветрова', alias: 'Сатурн',
+      concept: 'Бывшая звезда трешевых боевиков, которая переквалифицировалась в охотницу за головами. Харизма открывает двери, а полицейские процедуры помогают их закрывать.',
+      metatype: 'meta-human', ageSex: '27 лет · женщина', home: 'Москва',
+    });
+    character.creation.method = 'life';
+    character.creation.type = 'mundane';
+    const life = character.creation.life;
+    life.nationality = 'nat-russia-moscow';
+    life.childhood = 'arcology';
+    life.youth = 'highschool';
+    life.education = 'edu-community-college-metahumanities';
+    life.careers = ['career-bounty-hunter', 'career-celebrity'];
+    const choices = {
+      'nat-russia-moscow': { secondaryLanguage: 'Английский' },
+      highschool: { academicA: 'История', academicB: 'Политология', language: 'Французский', city: 'Москва' },
+      'edu-community-college-metahumanities': { pool: { 'Древний язык': 3, 'Философия': 4, 'Религия': 6 } },
+      'career-celebrity': { c1: 'agility', c2: 'strength', c3: 'Спорт', skillPool: { 'Выступление': 3, 'Лидерство': 3 } },
+    };
+    for (const option of lifeSelectedModules(life)) {
+      const values = ensureLifeChoices(life, option);
+      Object.assign(values, choices[option.id] || {});
+    }
+    applyLifeModulesToSheet(character);
+    character.attributes.body = 3;
+    character.qualities = character.qualities.filter(quality => quality.name !== 'ГРЕшник');
+
+    exampleSpendRemainingKarma(character, {
+      attributeOrder: ['body', 'agility', 'reaction', 'strength', 'willpower', 'logic', 'intuition', 'charisma'],
+      attributeCaps: { body: 4, agility: 4, reaction: 3, strength: 3, willpower: 4, logic: 5, intuition: 4, charisma: 6 },
+      skillOrder: [
+        'Проницательность', 'Переговоры', 'Запугивание', 'Первая Помощь', 'Выживание',
+        'Выслеживание', 'Обман', 'Искусство Побега', 'Химия',
+      ],
+    });
+    const plan = computeLifePlan(character);
+    character.ageSex = `${plan.age} лет · женщина`;
+    return character;
+  }
+
+  function buildCreationExample(method) {
+    if (method === 'priority') return buildPriorityExample();
+    if (method === 'sum10') return buildSum10Example();
+    if (method === 'pointbuy') return buildPointBuyExample();
+    if (method === 'life') return buildLifeExample();
+    return null;
+  }
+
+  const CREATION_EXAMPLES = {
+    priority: {
+      title: '«Замок»: телохранитель, который знает цену прикрытию',
+      lead: 'Илья Ветров — человек без магии. Все пять букв A–E использованы по одному разу; ниже — почему выбран каждый приоритет и как сошлась Карма.',
+      points: [
+        { title: 'A → атрибуты (24)', text: 'Человек начинает с восьми единиц; 24 очка дают Тело 4, Ловкость 5, Реакцию 4, Силу 4, Волю 4, Логику 3, Интуицию 4 и Харизму 4. Ни один атрибут не упирается в максимум.' },
+        { title: 'B → умения (36 + 5)', text: '36 личных очков ушли в Скрытность 5, Клинки 5 и остальные навыки. Группа «Огнестрельное оружие» 5 использует отдельный бюджет и сразу даёт 5 Автоматам, Длинноствольному Оружию и Пистолетам.' },
+        { title: 'C → метатип, E → без магии', text: 'Человек на C даёт 5 особых очков. Они целиком ушли в Грань: 2 → 7. Для не-магического пути приоритет E в Магии — правильный выбор: колонка не даёт бонусов, и персонажу она не нужна.' },
+        { title: 'D → ресурсы и обмен Кармы', text: '50 000₦ из D плюс 20 000₦ за 10 Кармы — бюджет 70 000₦. Снаряжение, транспорт и смартлинк обошлись в 60 050₦, на руках остаётся 9 950₦.' },
+        { title: 'Карма на качества', text: '25 стартовых + 8 от «Социального Стресса» = 33. Достоинства «Счастливчик» 12, «Котоподобный» 7 и «Амбидекстр» 4 стоят 23; ещё 10 ушли в обмен на нюйены. Итог: 0 Кармы.' },
+      ],
+    },
+    sum10: {
+      title: '«Пломба»: дварф-дешифровщица и три буквы C',
+      lead: 'Вера Кузнецова — дварф без магии. Пример показывает главное отличие «Всего Десять»: буквы можно повторять, а сумма очков должна быть ровно 10.',
+      points: [
+        { title: 'A + C + C + C + E = 10', text: 'Навыки A = 4, атрибуты C = 2, ресурсы C = 2, метатип C = 2, магия E = 0. Три C подряд — законный способ сказать «мне нужно понемногу в трёх колонках».' },
+        { title: 'C → атрибуты дварфа (16 очков)', text: 'Минимумы дварфа — Тело 3, Сила 3, Воля 2 и остальные по 1. Ещё 16 очков дают Тело 5, Логику 5, Интуицию 4, Ловкость 3, Реакцию 3, Силу 3, Волю 3 и Харизму 3.' },
+        { title: 'A → навыки (46 + 10)', text: 'Две группы по 5 — «Электроника» и «Взлом» — закрывают Компьютеры, Железо, Софт, Кибербой, Радиоэлектронную Войну и Хакинг. 46 личных очков ушли в навигацию, пилотирование, «Проницательность» и ремонт.' },
+        { title: 'C → метатип и ресурсы', text: 'Дварф на C даёт 1 особое очко: Грань 1 → 2. Ресурсы C — 140 000₦; дека, дрон, транспорт и снаряжение стоят 111 550₦, остаётся 28 450₦.' },
+        { title: 'Карма и качества', text: 'На 20 Кармы куплены «Аналитический Ум» 5, «Счастливчик» 12 и «Быстрое Исцеление» 3. Остаток — 5 Кармы. Магия E не даёт Магии: это осознанный не-магический билд.' },
+      ],
+    },
+    pointbuy: {
+      title: '«Кремень»: орк-адепт, который платит за тело и рефлексы',
+      lead: 'Тимур Сафин — орк-адепт. Все 800 Кармы распределены по реестру покупок: от метатипа и атрибутов до специализаций, качеств и снаряжения.',
+      points: [
+        { title: 'Метатип и атрибуты — 50 + 325', text: 'Орк стоит 50 Кармы. Его минимумы: Тело 4, Сила 3 и остальные по 1. Повышения до Тела 5, Ловкости 6, Реакции 4, Силы 5, Воли 4, Логики 2, Интуиции 4 и Харизмы 2 стоят 325; Ловкость 6 — единственный природный максимум.' },
+        { title: 'Адепт: 20 + 45 + Грань 45', text: 'Путь адепта стоит 20 Кармы. Магия с 1 до 4 — ещё 45; Грань с 1 до 4 — 45. Три силы («Боевое Чутьё», «Кинесика», «Улучшенные Чувства» по 4 уровня) дают ровно 4 ОС и укладываются в Магию 4, поэтому отдельно Кармой не оплачиваются.' },
+        { title: 'Умения и специализации — 274 + 21', text: 'Пять профильных навыков выросли до 6: Безоружный Бой, Клинки, Скрытность, Проницательность и Гимнастика. Специализации «Мечи», «Городская среда» и «Мотивы» — по 7 Кармы каждая.' },
+        { title: 'Качества — −1 Карма', text: '«Котоподобный» 7, «Быстрое Исцеление» 3 и «Амбидекстр» 4 дают +14; «Кодекс Чести» — 15. Недостаток оплачивает достоинства и возвращает 1 Карму в бюджет.' },
+        { title: 'Снаряжение и итог', text: 'Снаряжение на 40 050₦ стоит 21 Карму (округление вверх до 2000₦). Контакт «Доктор Пилюля» укладывается в бесплатные 6 очков от Харизмы 2×3. Итого 800 из 800, остатка нет.' },
+      ],
+    },
+    life: {
+      title: '«Сатурн»: из знаменитости в охотницу за головами',
+      lead: 'Диана Ветрова — человек без магии из Москвы. Пример показывает, как «Модули Жизни» собирают биографию из пяти этапов, а затем добор расходует остаток Кармы.',
+      points: [
+        { title: 'Россия — Москва (15)', text: 'Русский язык 6, история, знание России, Компьютеры 1, Этикет 1, Переговоры 1, Запугивание 1, знание Москвы 2. Харизма +1; вторичный язык — английский. ГРЕшник 5 потом выкуплен.' },
+        { title: 'Детство и школа (40 + 50)', text: 'Жизнь в аркологии: +Логика, +Харизма, Электроника 2, Проницательность, корпоративный ГРЕх 15. Средняя школа: Компьютеры +2, Химия, Софт, Атлетика 1; выборы — История, Политология, Французский и Москва.' },
+        { title: 'Образование (55)', text: 'Муниципальный колледж, «Метагуманитарные науки», 2 года. Пул 13: Древний язык 3, Философия 4, Религия 6; плюс Логика, Воля и Компьютеры.' },
+        { title: 'Две карьеры (100 + 100)', text: 'Охотник за головами: Тело, Воля, Интуиция, навыки выслеживания, оружия и группы. Знаменитость: +Харизма, Известность 8, выборы +Ловкость и +Сила, спорт, пул 6 — Выступление 3 и Лидерство 3.' },
+        { title: 'Почему добор такой', text: 'Модули дают 360 Кармы. Тело поднято до 3 (+15), а ГРЕшник выкуплен за 5. Оставшиеся 370 вложены в добор атрибутов и навыков по реестру; итог 747 из 750, остаток 3 Кармы.' },
+      ],
+      note: 'Происхождение «Россия — Москва» — домашнее дополнение к «Модулям Жизни», не из Run Faster.',
+    },
+  };
+
+  function currentCreationExample() {
+    return state.isDemo && state.exampleId ? CREATION_EXAMPLES[state.exampleId] || null : null;
+  }
+
+  function creationExampleGuideHtml() {
+    const example = currentCreationExample();
+    if (!example || state.character.creation.method !== state.exampleId) return '';
+    const method = state.exampleId;
+    return `<section class="panel example-guide" data-example-guide="${esc(method)}" aria-labelledby="exampleGuideTitle">
+      <div class="panel-body">
+        <div class="example-guide-head">
+          <div>
+            <p class="eyebrow">Пример · ${esc(creationMethodLabel(method))} · разбор</p>
+            <h2 id="exampleGuideTitle">${esc(example.title)}</h2>
+            <p class="example-guide-lead">${esc(example.lead)}</p>
+          </div>
+          <div class="example-guide-actions">
+            <button class="btn btn-sm" type="button" data-nav="overview">${icon('character')} К обзору</button>
+            <button class="btn btn-sm" type="button" data-action="new-character">${icon('plus')} Новый лист</button>
+          </div>
+        </div>
+        <ol class="example-guide-list">
+          ${example.points.map(point => `<li><strong>${esc(point.title)}</strong><span>${esc(point.text)}</span></li>`).join('')}
+        </ol>
+        ${example.note ? `<p class="example-guide-note">${esc(example.note)}</p>` : ''}
+        <p class="example-guide-foot">Это исходный разбор примера. Меняйте лист как хотите: если цифры разошлись, сверяйтесь с бюджетами и реестром ниже.</p>
+      </div>
+    </section>`;
+  }
+
+  function loadCreationExample(method) {
+    const character = buildCreationExample(method);
+    if (!character) {
+      showToast('Не удалось открыть пример — попробуйте ещё раз', 'error');
+      return;
+    }
+    const theme = state.ui.theme;
+    state = createState(character, true);
+    state.exampleId = method;
+    state.ui.theme = theme;
+    state.ui.activeTab = 'creation';
+    mobilePriorityCategory = null;
+    saveState();
+    closeModal();
+    closeMobileNav();
+    renderView(false);
+    // On narrow screens the document itself can be the scroller; make sure
+    // a fresh example opens at its "how and why" guide on every layout.
+    const previousScrollBehavior = main.style.scrollBehavior;
+    main.style.scrollBehavior = 'auto';
+    main.scrollTop = 0;
+    main.style.scrollBehavior = previousScrollBehavior;
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    main.querySelector('.view-title')?.focus({ preventScroll: true });
+    showToast(`Пример по способу «${creationMethodLabel(method)}» открыт`, 'info');
+  }
+
   function createUi() {
     return {
       activeTab: 'overview', theme: 'dark', skillFilter: '',
@@ -827,12 +1191,15 @@
   }
 
   function createState(character, isDemo = false) {
-    return { version: 1, isDemo, character: normalizeCharacter(character), ui: createUi() };
+    return { version: 1, isDemo, exampleId: null, character: normalizeCharacter(character), ui: createUi() };
   }
 
   function normalizeState(raw) {
     const safe = raw && typeof raw === 'object' ? raw : {};
     const state = createState(safe.character, Boolean(safe.isDemo));
+    if (safe.isDemo && typeof safe.exampleId === 'string' && CREATION_METHODS.some(method => method.id === safe.exampleId)) {
+      state.exampleId = safe.exampleId;
+    }
     const incomingUi = safe.ui && typeof safe.ui === 'object' ? safe.ui : {};
     if (typeof incomingUi.activeTab === 'string' && VALID_VIEWS.includes(incomingUi.activeTab)) {
       state.ui.activeTab = incomingUi.activeTab;
@@ -2209,14 +2576,23 @@
     const warnings = attributeWarnings(ch, meta);
     if (d.usedEssence > 6) warnings.push('Сумма Сущности аугментаций превышает 6');
     if (d.essence < 0) warnings.push('Сущность ушла ниже нуля');
-    const demoBanner = state.isDemo ? `
+    const activeExample = currentCreationExample();
+    const demoBanner = state.isDemo ? (activeExample ? `
+      <div class="demo-banner">
+        <div><strong>Пример: ${esc(activeExample.title)}.</strong> Разбор «как и почему» — на вкладке «Создание»; бюджеты и выборы видны там же.</div>
+        <div class="demo-banner-actions">
+          <button class="btn btn-sm" type="button" data-nav="creation">К разбору</button>
+          <button class="btn btn-sm" type="button" data-action="demo-dismiss">Оставить как свой</button>
+          <button class="btn btn-sm btn-primary" type="button" data-action="new-character">Новый лист</button>
+        </div>
+      </div>` : `
       <div class="demo-banner">
         <div><strong>Это пример персонажа.</strong> Осмотритесь, меняйте значения или начните свой лист — всё сохраняется в браузере.</div>
         <div class="demo-banner-actions">
           <button class="btn btn-sm" type="button" data-action="demo-dismiss">Оставить как свой</button>
           <button class="btn btn-sm btn-primary" type="button" data-action="new-character">Новый лист</button>
         </div>
-      </div>` : '';
+      </div>`) : '';
     const name = ch.name || 'Безымянный бегущий';
     const concept = ch.concept || 'Пока без концепции. Самое время придумать, кем этот бегущий выходит в тени.';
     const magicLabel = num(d.effectiveMagic) > 0 ? `Магия ${fmt(d.effectiveMagic)}` : '';
@@ -2919,6 +3295,7 @@
 
     return `
       ${viewHead('Конструктор', 'Создание по приоритетам', lead, `<button class="btn" type="button" data-action="reset-creation-plan" ${hasPlan ? '' : 'disabled'}>${icon('close')} Сбросить приоритеты</button>`)}
+      ${creationExampleGuideHtml()}
 
       <p class="creation-method-note">Способ создания: <strong>${esc(methodLabel)}</strong>${sum10 ? ' · 10 очков приоритетов' : ''}</p>
 
@@ -3155,6 +3532,7 @@
     const remainder = plan.remainder;
     return `
       ${viewHead('Конструктор', 'Создание: Модули Жизни', '750 Кармы на биографию: национальность и регион, детство, юность, дальнейшее образование, реальная жизнь и добор за остаток Кармы. Модули дают атрибуты, умения, знания, языки и качества. Способ фиксируется за листом.', '')}
+      ${creationExampleGuideHtml()}
       <p class="creation-method-note">Способ создания: <strong>Модули Жизни</strong> · 750 Кармы</p>
 
       <section class="panel life-budget${plan.remaining < 0 ? ' is-over' : ''}" id="lifeBudget" data-life-spent="${plan.spent}" data-life-budget="${plan.budget}" data-life-remaining="${plan.remaining}">
@@ -3214,6 +3592,7 @@
     const progress = clamp(Math.round((plan.spent / plan.budget) * 100), 0, 100);
     return `
       ${viewHead('Конструктор', 'Создание: Покупка за Очки', '800 Кармы на всё: метатип, атрибуты, умения, качества, магию и снаряжение. Повышения покупаются по правилам развития SR5; знания, языки и контакты сохраняют бесплатные пулы. Остаток Кармы после создания не переносится в игру.', '')}
+      ${creationExampleGuideHtml()}
       <p class="creation-method-note">Способ создания: <strong>Покупка за Очки</strong> · 800 Кармы</p>
 
       <section class="panel point-buy-budget${plan.remaining < 0 ? ' is-over' : plan.remaining === 0 ? ' is-done' : ''}" id="pointBuyBudget" data-pointbuy-spent="${plan.spent}" data-pointbuy-budget="${plan.budget}" data-pointbuy-remaining="${plan.remaining}">
@@ -5480,7 +5859,7 @@
           <div class="modal-text">
             <p>Чистый лист — человек с базовыми атрибутами, без имени и снаряжения.</p>
             <p>Случайный лист заполнит характеристики, умения, качества и магию по выбранному ниже способу в пределах его бюджета и правил.</p>
-            <p>Пример — готовая эльфийская мистическая адептка с приоритетами: с навыками, магией, снаряжением и контактами, чтобы посмотреть, как всё работает.</p>
+            <p>Для каждого способа есть готовый пример: выберите способ ниже и нажмите «Пример по способу» — лист откроется вместе с разбором «как и почему».</p>
           </div>
           <fieldset class="creation-method-picker">
             <legend>Способ создания</legend>
@@ -5496,7 +5875,7 @@
         <div class="modal-footer">
           <button class="btn" type="button" data-action="close-modal">Отмена</button>
           <button class="btn" type="button" data-action="new-random">${icon('dice')} Случайный лист</button>
-          <button class="btn" type="button" data-action="new-demo">${icon('magic')} Пример (приоритеты)</button>
+          <button class="btn" type="button" data-action="new-example">${icon('magic')} Пример по способу</button>
           <button class="btn btn-primary" type="button" data-action="new-blank">${icon('plus')} Чистый лист</button>
         </div>
       </section>
@@ -7003,11 +7382,15 @@
       case 'new-random':
         loadRandomCharacter(selectedNewCharacterMethod());
         break;
+      case 'new-example':
+        loadCreationExample(selectedNewCharacterMethod());
+        break;
       case 'new-demo':
         loadNewCharacter(true);
         break;
       case 'demo-dismiss':
         state.isDemo = false;
+        state.exampleId = null;
         saveState();
         renderView(true);
         showToast('Пример стал вашим листом — меняйте что угодно', 'info');

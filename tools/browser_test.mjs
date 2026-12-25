@@ -1071,6 +1071,59 @@ async function testFlow() {
   const randomLifeOk = randomSamples.filter(sample => sample.method === 'life').every(sample => Number(sample.lifeSpent) > 0 && Number(sample.lifeRemaining) >= 0);
   check('Случайный лист создаётся во всех четырёх способах и не оставляет предупреждений', randomSamples.length === 8 && ['priority', 'sum10', 'pointbuy', 'life'].every(randomMethodOk) && randomPrioritiesOk && randomSum10Ok && randomPointBuyOk && randomLifeOk, JSON.stringify(randomSamples));
 
+  // --- Hand-built example sheets for every creation method ---
+  const exampleFiles = {
+    priority: '81-example-priority.png', sum10: '82-example-sum10.png',
+    pointbuy: '83-example-pointbuy.png', life: '84-example-life.png',
+  };
+  const exampleSamples = [];
+  for (const method of ['priority', 'sum10', 'pointbuy', 'life']) {
+    await click('.sidebar-actions [data-action="new-character"]');
+    await waitFor("!!document.getElementById('newCharTitle')", `example modal ${method}`);
+    await click(`input[name="newCharacterMethod"][value="${method}"]`);
+    await click('[data-action="new-example"]');
+    await waitFor(`JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).exampleId === '${method}' && document.querySelector('[data-example-guide="${method}"]')`, `example ${method}`);
+    await sleep(140);
+    await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+    const info = await evaluate(`(() => {
+      const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+      const c = st.character;
+      const guide = document.querySelector('[data-example-guide]');
+      const points = c.creation.priorities || {};
+      const values = Object.values(points);
+      const weights = { A: 4, B: 3, C: 2, D: 1, E: 0 };
+      const buy = document.getElementById('pointBuyBudget');
+      const life = document.getElementById('lifeBudget');
+      return { exampleId: st.exampleId, isDemo: st.isDemo, method: c.creation.method, type: c.creation.type, meta: c.metatype, name: c.name || '', alias: c.alias || '', title: document.querySelector('.view-title')?.textContent || '', warnings: [...document.querySelectorAll('#mainContent .warning-box')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()), guide: Boolean(guide), guideMethod: guide?.dataset.exampleGuide || '', guidePoints: document.querySelectorAll('[data-example-guide] .example-guide-list > li').length, guideText: guide ? guide.innerText.replace(/\\s+/g, ' ').trim() : '', priority: points, prioritySum: values.reduce((sum, value) => sum + (weights[value] || 0), 0), priorityUnique: new Set(values).size === values.length, pointBuySpent: buy?.dataset.pointbuySpent || '', pointBuyRemaining: buy?.dataset.pointbuyRemaining || '', lifeSpent: life?.dataset.lifeSpent || '', lifeRemaining: life?.dataset.lifeRemaining || '', karmaBalance: c.karmaBalance, nuyenBalance: c.nuyenBalance, edge: c.edge, magic: c.magic };
+    })()`);
+    exampleSamples.push(info);
+    await screenshot(exampleFiles[method]);
+  }
+  const exampleOf = method => exampleSamples.find(sample => sample.method === method);
+  const exampleCommonOk = example => example && example.exampleId === example.method && example.isDemo === true && example.warnings.length === 0 && example.guide && example.guideMethod === example.method && example.guidePoints === 5 && example.guideText.toLowerCase().includes('разбор') && example.title.startsWith('Создание');
+  const examplePriority = exampleOf('priority');
+  const exampleSum10 = exampleOf('sum10');
+  const examplePointBuy = exampleOf('pointbuy');
+  const exampleLife = exampleOf('life');
+  check('Все четыре способа открывают учебный пример с разбором «как и почему»', exampleSamples.length === 4 && exampleSamples.every(exampleCommonOk), JSON.stringify(exampleSamples.map(({ guideText, ...rest }) => rest)));
+  check('Пример «Приоритеты»: человек-телохранитель с A–E по одному разу, Гранью 7 и Кармой 0', exampleCommonOk(examplePriority) && examplePriority.name === 'Илья Ветров' && examplePriority.meta === 'meta-human' && examplePriority.type === 'mundane' && JSON.stringify(examplePriority.priority) === JSON.stringify({ metatype: 'C', attributes: 'A', magic: 'E', skills: 'B', resources: 'D' }) && examplePriority.priorityUnique && examplePriority.karmaBalance === 0 && examplePriority.edge === 7 && examplePriority.guideText.includes('A → атрибуты (24)') && examplePriority.guideText.includes('60 050') && examplePriority.guideText.includes('Итог: 0 Кармы'), JSON.stringify(examplePriority));
+  check('Пример «Всего Десять»: три C и A дают 10 очков, дварф-дешифровщица с 5 Кармы остатка', exampleCommonOk(exampleSum10) && exampleSum10.name === 'Вера Кузнецова' && exampleSum10.meta === 'meta-dwarf' && exampleSum10.type === 'mundane' && JSON.stringify(exampleSum10.priority) === JSON.stringify({ metatype: 'C', attributes: 'C', magic: 'E', skills: 'A', resources: 'C' }) && exampleSum10.prioritySum === 10 && exampleSum10.karmaBalance === 5 && exampleSum10.guideText.includes('A + C + C + C + E = 10'), JSON.stringify(exampleSum10));
+  check('Пример «Покупка за Очки»: орк-адепт с 800/800 Кармы, силами на 4 ОС и без остатка', exampleCommonOk(examplePointBuy) && examplePointBuy.name === 'Тимур Сафин' && examplePointBuy.meta === 'meta-ork' && examplePointBuy.type === 'adept' && examplePointBuy.pointBuySpent === '800' && examplePointBuy.pointBuyRemaining === '0' && examplePointBuy.edge === 4 && examplePointBuy.magic === 4 && examplePointBuy.guideText.includes('800 из 800'), JSON.stringify(examplePointBuy));
+  check('Пример «Модули Жизни»: россиянка из Москвы, 747/750 Кармы, все выборы и пулы заполнены', exampleCommonOk(exampleLife) && exampleLife.name === 'Диана Ветрова' && exampleLife.meta === 'meta-human' && exampleLife.type === 'mundane' && exampleLife.lifeSpent === '747' && exampleLife.lifeRemaining === '3' && exampleLife.guideText.includes('Россия — Москва') && exampleLife.guideText.includes('домашнее дополнение'), JSON.stringify(exampleLife));
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('[data-example-guide=\"life\"]')", 'example guide after reload');
+  const persistedExample = await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); return { exampleId: st.exampleId, isDemo: st.isDemo, tab: st.ui.activeTab, guide: document.querySelector('[data-example-guide]')?.dataset.exampleGuide || '' }; })()`);
+  check('Пример и его разбор сохраняются после перезагрузки', persistedExample.exampleId === 'life' && persistedExample.isDemo === true && persistedExample.tab === 'creation' && persistedExample.guide === 'life', JSON.stringify(persistedExample));
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.demo-banner [data-action=\"demo-dismiss\"]')", 'example overview banner');
+  const exampleBanner = await evaluate("document.querySelector('.demo-banner')?.innerText.replace(/\\s+/g, ' ').trim() || ''");
+  await click('.demo-banner [data-action="demo-dismiss"]');
+  await sleep(160);
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Модули Жизни'", 'creation after example dismiss');
+  const dismissedExample = await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); return { isDemo: st.isDemo, exampleId: st.exampleId, guide: Boolean(document.querySelector('[data-example-guide]')), name: st.character.name }; })()`);
+  check('«Оставить как свой» снимает отметку примера и убирает разбор, не меняя лист', exampleBanner.includes('Разбор «как и почему»') && dismissedExample.isDemo === false && dismissedExample.exampleId === null && dismissedExample.guide === false && dismissedExample.name === 'Диана Ветрова', JSON.stringify({ exampleBanner: exampleBanner.slice(0, 260), dismissedExample }));
+
   // --- Qualities: positive-only picker, effect descriptions, fixed costs and levels ---
   await reloadToDemo();
   await click('#mainNav [data-nav="qualities"]');
@@ -2221,6 +2274,26 @@ async function testFlow() {
   await evaluate("document.querySelector('#lifeStage-education .life-current')?.scrollIntoView({ block: 'start' })");
   await sleep(150);
   await screenshot('78-mobile-life-education-pool.png');
+
+  // --- Mobile example-sheet guide ---
+  await evaluate("document.getElementById('menuToggle').click()");
+  await sleep(150);
+  await click('.sidebar-actions [data-action="new-character"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'mobile example new-sheet modal');
+  await click('input[name="newCharacterMethod"][value="life"]');
+  await click('[data-action="new-example"]');
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).exampleId === 'life' && !!document.querySelector('[data-example-guide=\"life\"]')", 'mobile life example guide');
+  await sleep(160);
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  const mobileExample = await evaluate(`(() => {
+    const guide = document.querySelector('[data-example-guide="life"]');
+    const list = guide?.querySelector('.example-guide-list');
+    const rect = guide?.getBoundingClientRect();
+    const mainRect = document.querySelector('#mainContent')?.getBoundingClientRect();
+    return { exampleId: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).exampleId, overflow: document.documentElement.scrollWidth - innerWidth, guideOverflow: guide ? guide.scrollWidth - guide.clientWidth : null, columns: list ? getComputedStyle(list).gridTemplateColumns.split(' ').length : 0, width: Math.round(rect?.width || 0), mainWidth: Math.round(mainRect?.width || 0), top: Math.round(rect?.top || 0), mainTop: Math.round(document.getElementById('mainContent')?.scrollTop || 0), pageTop: Math.round(document.scrollingElement?.scrollTop || 0), points: guide?.querySelectorAll('.example-guide-list > li').length || 0, buttons: guide?.querySelectorAll('.example-guide-actions .btn').length || 0 };
+  })()`);
+  check('На телефоне разбор примера складывается в одну колонку, открывается сверху и не даёт горизонтального переполнения', mobileExample.exampleId === 'life' && mobileExample.overflow <= 1 && mobileExample.guideOverflow <= 1 && mobileExample.columns === 1 && mobileExample.width <= mobileExample.mainWidth + 1 && mobileExample.points === 5 && mobileExample.buttons === 2 && mobileExample.top >= 0 && mobileExample.top < 500 && mobileExample.mainTop === 0 && mobileExample.pageTop === 0, JSON.stringify(mobileExample));
+  await screenshot('85-mobile-example-guide.png');
 
   // Restore desktop for future runs.
   await send('Emulation.clearDeviceMetricsOverride');
