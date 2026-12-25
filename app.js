@@ -1453,7 +1453,7 @@
   }
 
   function emptyLifeEffects() {
-    return { attrs: {}, skills: {}, groups: {}, knowledge: [], languages: [], qualities: [] };
+    return { attrs: {}, skills: {}, groups: {}, specs: {}, knowledge: [], languages: [], qualities: [] };
   }
 
   function mergeLifeEffects(...parts) {
@@ -1463,6 +1463,7 @@
       for (const [key, value] of Object.entries(part.attrs || {})) result.attrs[key] = (result.attrs[key] || 0) + num(value);
       for (const [key, value] of Object.entries(part.skills || {})) result.skills[key] = (result.skills[key] || 0) + num(value);
       for (const [key, value] of Object.entries(part.groups || {})) result.groups[key] = (result.groups[key] || 0) + num(value);
+      for (const [key, value] of Object.entries(part.specs || {})) result.specs[key] = value;
       for (const entry of part.knowledge || []) result.knowledge.push({ ...entry });
       for (const entry of part.languages || []) result.languages.push({ ...entry });
       for (const entry of part.qualities || []) result.qualities.push({ ...entry });
@@ -1501,18 +1502,9 @@
     if (!life.choices || typeof life.choices !== 'object') life.choices = {};
     const previous = life.choices[option.id] && typeof life.choices[option.id] === 'object' ? life.choices[option.id] : {};
     const next = {};
-    const used = new Set();
     for (const choice of option.choices || []) {
-      let value = previous[choice.id];
-      if (value === undefined || value === null || value === '') {
-        value = choice.default !== undefined ? choice.default
-          : (Array.isArray(choice.options) && choice.options.length ? choice.options[0] : '');
-      }
-      if (['attr', 'skill', 'group'].includes(choice.type) && Array.isArray(choice.options) && used.has(value)) {
-        value = choice.options.find(candidate => !used.has(candidate)) || value;
-      }
-      used.add(value);
-      next[choice.id] = String(value);
+      const value = previous[choice.id];
+      next[choice.id] = typeof value === 'string' ? value : '';
     }
     life.choices[option.id] = next;
     return next;
@@ -1539,6 +1531,7 @@
       for (const [key, value] of Object.entries(add.attrs)) grant.attrs[key] = (grant.attrs[key] || 0) + value;
       for (const [key, value] of Object.entries(add.skills)) grant.skills[key] = (grant.skills[key] || 0) + value;
       for (const [key, value] of Object.entries(add.groups)) grant.groups[key] = (grant.groups[key] || 0) + value;
+      for (const [key, value] of Object.entries(add.specs || {})) grant.specs[key] = value;
       for (const entry of add.knowledge) grant.knowledge.push(entry);
       for (const entry of add.languages) grant.languages.push(entry);
       for (const entry of add.qualities) grant.qualities.push(entry);
@@ -1547,7 +1540,7 @@
       for (const choice of option.choices || []) {
         const value = values[choice.id] !== undefined && values[choice.id] !== null
           ? String(values[choice.id]).trim()
-          : (choice.default !== undefined ? String(choice.default).trim() : '');
+          : '';
         if (!value) continue;
         const amount = num(choice.amount, 1);
         if (choice.type === 'attr') {
@@ -1597,7 +1590,7 @@
     }
     for (const option of selectedOptions) {
       const values = life.choices?.[option.id] || {};
-      const missing = (option.choices || []).filter(choice => !String(values[choice.id] ?? choice.default ?? '').trim());
+      const missing = (option.choices || []).filter(choice => !String(values[choice.id] ?? '').trim());
       if (missing.length) warnings.push(`${option.title}: заполните выборы — ${missing.map(choice => choice.label).join(', ')}`);
     }
     if (remaining < 0) warnings.push(`Бюджет Модулей Жизни превышен на ${fmt(-remaining)} Кармы`);
@@ -1652,6 +1645,14 @@
       skillDraft.set(key, {
         catalog, rating: Math.min(7, (existing?.rating || 0) + num(value)), spec: existing?.spec || '',
       });
+    }
+    for (const [name, spec] of Object.entries(grant.specs || {})) {
+      const catalog = DATA.skills.find(item => norm(item.name) === norm(name));
+      if (!catalog) continue;
+      const key = norm(catalog.name);
+      const existing = skillDraft.get(key) || { catalog, rating: 0, spec: '' };
+      existing.spec = spec;
+      skillDraft.set(key, existing);
     }
     for (const group of groups) {
       const members = Array.isArray(group.skills) ? group.skills : [];
@@ -2743,20 +2744,20 @@
     const attrs = `data-life-choice data-life-option="${esc(option.id)}" data-life-choice-id="${esc(choice.id)}"`;
     const hasOptions = Array.isArray(choice.options) && choice.options.length > 0;
     if (hasOptions) {
-      const options = choice.options.map(candidate => {
+      const options = `<option value=""${value ? '' : ' selected'}>— выберите —</option>` + choice.options.map(candidate => {
         const text = choice.type === 'attr' ? (ATTR_LABELS[candidate] || candidate) : candidate;
         return `<option value="${esc(candidate)}"${String(candidate) === String(value) ? ' selected' : ''}>${esc(text)}</option>`;
       }).join('');
       return `<label class="field life-choice"><span class="field-label">${label}</span><select class="input" ${attrs}>${options}</select></label>`;
     }
-    return `<label class="field life-choice"><span class="field-label">${label}</span><input class="input" type="text" value="${esc(value || '')}" ${attrs} autocomplete="off"></label>`;
+    return `<label class="field life-choice"><span class="field-label">${label}</span><input class="input" type="text" value="${esc(value || '')}" ${attrs} autocomplete="off" placeholder="Введите значение"></label>`;
   }
 
   function lifeSelectedPanelHtml(option, stageId, plan) {
     if (!option) return '';
     const values = plan.life.choices?.[option.id] || {};
     const fields = (option.choices || []).map(choice =>
-      lifeChoiceControlHtml(option, choice, values[choice.id] ?? choice.default ?? '')
+      lifeChoiceControlHtml(option, choice, values[choice.id] ?? '')
     ).join('');
     return `<div class="life-current">
       <div class="life-current-head">
@@ -2825,15 +2826,14 @@
       <div class="life-stages">${stagePanels}</div>
 
       <section class="panel life-roadmap">
-        <div class="panel-head"><div><h2>Дальше по биографии</h2><p>Первый рабочий срез уже считает национальность и детство. Следующие этапы подключаются в этой же системе:</p></div></div>
+        <div class="panel-head"><div><h2>Дальше по биографии</h2><p>Уже работают национальность, детство и юность. Следующие этапы подключаются в этой же системе:</p></div></div>
         <div class="panel-body">
           <div class="life-roadmap-list">
-            <span class="life-roadmap-item"><b>03</b> Юность <em>50 Кармы · до 17 лет</em></span>
             <span class="life-roadmap-item"><b>04</b> Дальнейшее образование <em>0–115 Кармы</em></span>
             <span class="life-roadmap-item"><b>05</b> Реальная жизнь <em>по 100 Кармы · можно несколько</em></span>
             <span class="life-roadmap-item"><b>06</b> Остаток Кармы <em>атрибуты, навыки, качества, нюйены</em></span>
           </div>
-          <p class="save-note">Пока доступны первые два этапа. Модули, потолки активных умений 7 и знаний 9, а также полный добор за остаток Кармы будут подключены следующим шагом.</p>
+          <p class="save-note">Юность включает 13 модулей; магическое образование показано четырьмя ветвями (Маг, Адепт, Аспектный маг, Мистический адепт). Дальнейшее образование, карьеры, служба, потолки умений и добор за остаток Кармы будут подключены следующим шагом.</p>
         </div>
       </section>`;
   }

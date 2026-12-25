@@ -816,7 +816,7 @@ async function testFlow() {
   })()`);
   check('Перерасход 800 Кармы в Покупке за Очки подсвечивается и показывает сумму превышения', Number(pointBuyOver.remaining) < 0 && pointBuyOver.className.includes('is-over') && pointBuyOver.warning.includes('Бюджет покупки превышен'), JSON.stringify(pointBuyOver));
 
-  // --- Life Modules: first working slice, nationality + childhood ---
+  // --- Life Modules: nationality + childhood + youth, explicit choices ---
   await click('.sidebar-actions [data-action="new-character"]');
   await waitFor("!!document.getElementById('newCharTitle')", 'Life Modules new-sheet modal');
   const lifeMethodOption = await evaluate("document.querySelector('input[name=\"newCharacterMethod\"][value=\"life\"]')?.closest('.creation-method-option')?.innerText || ''");
@@ -827,9 +827,9 @@ async function testFlow() {
   const lifeStart = await evaluate(`(() => {
     const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
     const budget = document.getElementById('lifeBudget');
-    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
+    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, youth: document.querySelectorAll('.life-option[data-life-stage="youth"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
-  check('Модули Жизни: чистый лист с 750 Кармы, 20 регионами и 7 детствами', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 20 && lifeStart.childhood === 7 && lifeStart.stages === 2 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
+  check('Модули Жизни: чистый лист с 750 Кармы, 20 регионами, 7 детствами и 16 карточками юности', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 20 && lifeStart.childhood === 7 && lifeStart.youth === 16 && lifeStart.stages === 3 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
   await click('.life-option[data-life-option="nat-ucas-main"]');
   await sleep(180);
   const lifeNationality = await evaluate(`(() => {
@@ -837,9 +837,21 @@ async function testFlow() {
     const budget = document.getElementById('lifeBudget');
     const skill = name => c.skills.find(entry => entry.name === name)?.rating ?? null;
     const knowledge = name => c.knowledge.find(entry => entry.name === name);
-    return { selected: document.querySelector('.life-option.is-selected')?.dataset.lifeOption || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', logic: c.attributes.logic, etiquette: skill('Этикет'), computers: skill('Компьютеры'), english: knowledge('Английский'), spanish: knowledge('Испанский'), history: knowledge('История'), quality: c.qualities.find(entry => entry.name === 'ГРЕшник'), choose: document.querySelector('select[data-life-choice-id="secondaryLanguage"]')?.value || '', input: document.querySelector('input[data-life-choice-id="languageExtra"]')?.value || '' };
+    return { selected: document.querySelector('.life-option.is-selected')?.dataset.lifeOption || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', logic: c.attributes.logic, etiquette: skill('Этикет'), computers: skill('Компьютеры'), english: knowledge('Английский'), spanish: knowledge('Испанский'), history: knowledge('История'), quality: c.qualities.find(entry => entry.name === 'ГРЕшник'), choose: document.querySelector('select[data-life-choice-id="secondaryLanguage"]')?.value || '', input: document.querySelector('input[data-life-choice-id="languageExtra"]')?.value || '', warnings: [...document.querySelectorAll('#mainContent .warning-box')].map(node => node.textContent).join(' ') };
   })()`);
-  check('Национальность СКАШ: 15 Кармы, атрибуты, навыки, качества и выборы применяются к листу', lifeNationality.selected === 'nat-ucas-main' && lifeNationality.spent === '15' && lifeNationality.remaining === '735' && lifeNationality.logic === 2 && lifeNationality.etiquette === 1 && lifeNationality.computers === 1 && lifeNationality.english?.rating === 6 && lifeNationality.english?.spec === 'Родной язык' && lifeNationality.spanish?.rating === 3 && lifeNationality.history?.rating === 1 && lifeNationality.quality?.polarity === 'negative' && lifeNationality.quality?.karma === 5 && lifeNationality.choose === 'Испанский' && lifeNationality.input === 'Испанский', JSON.stringify(lifeNationality));
+  check('Национальность СКАШ: 15 Кармы и фиксированные бонусы применяются, а выборы ждут действия игрока', lifeNationality.selected === 'nat-ucas-main' && lifeNationality.spent === '15' && lifeNationality.remaining === '735' && lifeNationality.logic === 2 && lifeNationality.etiquette === 1 && lifeNationality.computers === 1 && lifeNationality.english?.rating === 6 && lifeNationality.english?.spec === 'Родной язык' && !lifeNationality.spanish && lifeNationality.history?.rating === 1 && lifeNationality.quality?.polarity === 'negative' && lifeNationality.quality?.karma === 5 && lifeNationality.choose === '' && lifeNationality.input === '' && lifeNationality.warnings.includes('заполните выборы'), JSON.stringify(lifeNationality));
+  await setValue('select[data-life-option="nat-ucas-main"][data-life-choice-id="secondaryLanguage"]', 'Испанский', 'change');
+  await sleep(150);
+  await setValue('input[data-life-option="nat-ucas-main"][data-life-choice-id="languageExtra"]', 'Испанский', 'change');
+  await sleep(150);
+  await setValue('input[data-life-option="nat-ucas-main"][data-life-choice-id="city"]', 'Сиэтл', 'change');
+  await sleep(160);
+  const lifeNationalityChosen = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const knowledge = name => c.knowledge.find(entry => entry.name === name);
+    return { spanish: knowledge('Испанский')?.rating ?? null, city: knowledge('Сиэтл')?.rating ?? null, choose: document.querySelector('select[data-life-option="nat-ucas-main"][data-life-choice-id="secondaryLanguage"]')?.value || '', input: document.querySelector('input[data-life-option="nat-ucas-main"][data-life-choice-id="languageExtra"]')?.value || '', missing: [...document.querySelectorAll('#mainContent .warning-box')].some(node => node.textContent.includes('заполните выборы')) };
+  })()`);
+  check('Язык и город применяются только после осознанного выбора; пустые выборы больше не считаются ошибкой', lifeNationalityChosen.spanish === 3 && lifeNationalityChosen.city === 2 && lifeNationalityChosen.choose === 'Испанский' && lifeNationalityChosen.input === 'Испанский' && lifeNationalityChosen.missing === false, JSON.stringify(lifeNationalityChosen));
   await click('.life-option[data-life-option="arcology"]');
   await sleep(180);
   const lifeChildhood = await evaluate(`(() => {
@@ -850,16 +862,40 @@ async function testFlow() {
     return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age: (document.getElementById('lifeBudget')?.nextElementSibling?.textContent || ''), logic: c.attributes.logic, charisma: c.attributes.charisma, etiquette: skill('Этикет'), perception: skill('Проницательность'), group: group?.rating ?? null, corp: c.knowledge.find(entry => entry.name === 'Корпорация' && entry.category === 'Академическое')?.rating ?? null, qualities: c.qualities.map(entry => entry.name), selected: document.querySelector('.life-option.is-selected')?.dataset.lifeOption || '' };
   })()`);
   check('Детство «Жизнь в аркологии» добавляет 40 Кармы, атрибуты, группу и корпоративный ГРЕх', lifeChildhood.spent === '55' && lifeChildhood.remaining === '695' && lifeChildhood.logic === 3 && lifeChildhood.charisma === 2 && lifeChildhood.etiquette === 3 && lifeChildhood.perception === 1 && lifeChildhood.group === 2 && lifeChildhood.corp === 3 && lifeChildhood.qualities.includes('ГРЕшник') && lifeChildhood.qualities.includes('Ограниченный корпоративный ГРЕх'), JSON.stringify(lifeChildhood));
+  await click('.life-option[data-life-option="highschool"]');
+  await sleep(180);
+  const lifeYouth = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    const skill = name => c.skills.find(entry => entry.name === name)?.rating ?? null;
+    const group = c.skillGroups.find(entry => entry.name === 'Атлетика');
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', logic: c.attributes.logic, charisma: c.attributes.charisma, computers: skill('Компьютеры'), software: skill('Софт'), chemistry: skill('Химия'), group: group?.rating ?? null, age17: (budget?.textContent || '').includes('Возраст: 17 лет'), missing: [...document.querySelectorAll('#mainContent .warning-box')].some(node => node.textContent.includes('заполните выборы')) };
+  })()`);
+  check('Юность: «Средняя школа» стоит 50 Кармы, поднимает возраст до 17 и добавляет атрибуты, навыки и группу', lifeYouth.spent === '105' && lifeYouth.remaining === '645' && lifeYouth.logic === 4 && lifeYouth.charisma === 3 && lifeYouth.computers === 3 && lifeYouth.software === 2 && lifeYouth.chemistry === 1 && lifeYouth.group === 1 && lifeYouth.age17 && lifeYouth.missing, JSON.stringify(lifeYouth));
+  await setValue('input[data-life-option="highschool"][data-life-choice-id="academicA"]', 'История', 'change');
+  await sleep(130);
+  await setValue('input[data-life-option="highschool"][data-life-choice-id="academicB"]', 'Политология', 'change');
+  await sleep(130);
+  await setValue('input[data-life-option="highschool"][data-life-choice-id="language"]', 'Французский', 'change');
+  await sleep(130);
+  await setValue('input[data-life-option="highschool"][data-life-choice-id="city"]', 'Сиэтл', 'change');
+  await sleep(160);
+  const lifeYouthChosen = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const knowledge = name => c.knowledge.find(entry => entry.name === name)?.rating ?? null;
+    return { history: knowledge('История'), politics: knowledge('Политология'), french: knowledge('Французский'), warnings: document.querySelectorAll('#mainContent .warning-box').length };
+  })()`);
+  check('Выборы юности складываются с уже полученными знаниями и языками; после заполнения предупреждений нет', lifeYouthChosen.history === 2 && lifeYouthChosen.politics === 1 && lifeYouthChosen.french === 1 && lifeYouthChosen.warnings === 0, JSON.stringify(lifeYouthChosen));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove()); document.getElementById('lifeBudget')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('58-life-modules.png');
-  await evaluate("document.querySelector('.life-current')?.scrollIntoView({ block: 'start' })");
+  await evaluate("document.querySelector('#lifeStage-youth .life-current')?.scrollIntoView({ block: 'start' })");
   await sleep(150);
   await screenshot('59-life-modules-choices.png');
   await click('#mainNav [data-nav="character"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Life Modules character counters');
   const lifeCounters = await evaluate(`(() => ({ heading: [...document.querySelectorAll('#mainContent h2')].map(node => node.textContent.trim()).find(text => text.includes('Модули Жизни')) || '', cards: document.querySelectorAll('#characterCounters [data-life-counter]').length, badge: document.getElementById('characterBudgetBadge')?.textContent.trim() || '', note: document.getElementById('characterCounters')?.textContent || '' }))()`);
-  check('На вкладке «Персонаж» видны собственные счётчики Модулей Жизни и остаток 695 Кармы', lifeCounters.cards === 2 && lifeCounters.badge.includes('695') && lifeCounters.heading.includes('Модули Жизни'), JSON.stringify(lifeCounters));
+  check('На вкладке «Персонаж» видны собственные счётчики Модулей Жизни и остаток 645 Кармы', lifeCounters.cards === 3 && lifeCounters.badge.includes('645') && lifeCounters.heading.includes('Модули Жизни'), JSON.stringify(lifeCounters));
 
   // --- Qualities: positive-only picker, effect descriptions, fixed costs and levels ---
   await reloadToDemo();
