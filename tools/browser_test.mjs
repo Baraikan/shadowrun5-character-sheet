@@ -827,9 +827,9 @@ async function testFlow() {
   const lifeStart = await evaluate(`(() => {
     const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
     const budget = document.getElementById('lifeBudget');
-    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, youth: document.querySelectorAll('.life-option[data-life-stage="youth"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
+    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, youth: document.querySelectorAll('.life-option[data-life-stage="youth"]').length, education: document.querySelectorAll('.life-option[data-life-stage="education"]').length, career: document.querySelectorAll('.life-option[data-life-stage="career"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
-  check('Модули Жизни: чистый лист с 750 Кармы, 20 регионами, 7 детствами и 16 карточками юности', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 20 && lifeStart.childhood === 7 && lifeStart.youth === 16 && lifeStart.stages === 3 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
+  check('Модули Жизни: чистый лист с 750 Кармы и полным каталогом всех пяти этапов', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 20 && lifeStart.childhood === 7 && lifeStart.youth === 16 && lifeStart.education === 73 && lifeStart.career === 71 && lifeStart.stages === 5 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
   await click('.life-option[data-life-option="nat-ucas-main"]');
   await sleep(180);
   const lifeNationality = await evaluate(`(() => {
@@ -895,7 +895,124 @@ async function testFlow() {
   await click('#mainNav [data-nav="character"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Life Modules character counters');
   const lifeCounters = await evaluate(`(() => ({ heading: [...document.querySelectorAll('#mainContent h2')].map(node => node.textContent.trim()).find(text => text.includes('Модули Жизни')) || '', cards: document.querySelectorAll('#characterCounters [data-life-counter]').length, badge: document.getElementById('characterBudgetBadge')?.textContent.trim() || '', note: document.getElementById('characterCounters')?.textContent || '' }))()`);
-  check('На вкладке «Персонаж» видны собственные счётчики Модулей Жизни и остаток 645 Кармы', lifeCounters.cards === 3 && lifeCounters.badge.includes('645') && lifeCounters.heading.includes('Модули Жизни'), JSON.stringify(lifeCounters));
+  check('На вкладке «Персонаж» видны собственные счётчики всех пяти этапов Модулей Жизни и остаток 645 Кармы', lifeCounters.cards === 5 && lifeCounters.badge.includes('645') && lifeCounters.heading.includes('Модули Жизни'), JSON.stringify(lifeCounters));
+
+  // --- Life Modules: Further Education, Real Life and the Karma remainder ---
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Модули Жизни'", 'Life Modules creation after character tab');
+  await click('.life-option[data-life-option="edu-community-college-architecture"]');
+  await sleep(200);
+  const lifeEducation = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    const skill = name => c.skills.find(entry => entry.name === name) || null;
+    const groupOpen = [...document.querySelectorAll('#lifeStage-education .life-variant-group')].filter(group => group.open).length;
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age19: (budget?.textContent || '').includes('Возраст: 19 лет'), logic: c.attributes.logic, willpower: c.attributes.willpower, artisan: skill('Умелец'), firstAid: skill('Первая Помощь')?.rating ?? null, mechanic: skill('Промышленная Механика')?.rating ?? null, buildings: c.knowledge.find(entry => entry.name === 'Здания')?.rating ?? null, groupOpen };
+  })()`);
+  check('Образование: «Архитектура» муниципального колледжа — 55 Кармы, 2 года, Умелец с рисованием и академические Здания +5', lifeEducation.spent === '160' && lifeEducation.remaining === '590' && lifeEducation.age19 && lifeEducation.logic === 5 && lifeEducation.willpower === 2 && lifeEducation.artisan?.rating === 0 && lifeEducation.artisan?.spec === 'Рисование' && lifeEducation.firstAid === 1 && lifeEducation.mechanic === 1 && lifeEducation.buildings === 5 && lifeEducation.groupOpen === 1, JSON.stringify(lifeEducation));
+  await click('.life-option[data-life-option="edu-community-college-metahumanities"]');
+  await sleep(200);
+  const lifeEduPoolStart = await evaluate(`(() => {
+    const budget = document.getElementById('lifeBudget');
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const warnings = [...document.querySelectorAll('#mainContent .warning-box')].map(node => node.textContent).join(' ');
+    return { spent: budget?.dataset.lifeSpent || '', computers: c.skills.find(entry => entry.name === 'Компьютеры')?.rating ?? null, poolInputs: document.querySelectorAll('input[data-life-pool-item]').length, warnings, status: document.querySelector('.life-pool-status')?.textContent || '' };
+  })()`);
+  check('Метагуманитарные науки требуют распределить 13 рангов по трём предметам и показывают предупреждение', lifeEduPoolStart.spent === '160' && lifeEduPoolStart.computers === 4 && lifeEduPoolStart.poolInputs === 3 && lifeEduPoolStart.warnings.includes('распределите 13 очков') && lifeEduPoolStart.status.includes('распределите'), JSON.stringify(lifeEduPoolStart));
+  await setValue('input[data-life-option="edu-community-college-metahumanities"][data-life-pool-item="Древний язык"]', '3', 'change');
+  await sleep(130);
+  await setValue('input[data-life-option="edu-community-college-metahumanities"][data-life-pool-item="Философия"]', '4', 'change');
+  await sleep(130);
+  await setValue('input[data-life-option="edu-community-college-metahumanities"][data-life-pool-item="Религия"]', '6', 'change');
+  await sleep(180);
+  const lifeEduPoolDone = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const knowledge = name => c.knowledge.find(entry => entry.name === name)?.rating ?? null;
+    return { ancient: knowledge('Древний язык'), philosophy: knowledge('Философия'), religion: knowledge('Религия'), warnings: document.querySelectorAll('#mainContent .warning-box').length, status: document.querySelector('.life-pool-status')?.textContent || '' };
+  })()`);
+  check('Распределение 13 рангов применяется к листу как три академических знания; пул закрывается', lifeEduPoolDone.ancient === 3 && lifeEduPoolDone.philosophy === 4 && lifeEduPoolDone.religion === 6 && lifeEduPoolDone.warnings === 0 && lifeEduPoolDone.status.includes('распределено 13 из 13'), JSON.stringify(lifeEduPoolDone));
+
+  await click('.life-option[data-life-option="career-bounty-hunter"]');
+  await sleep(160);
+  const lifeFirstCareer = await evaluate(`(() => {
+    const budget = document.getElementById('lifeBudget');
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age23: (budget?.textContent || '').includes('Возраст: 23 лет'), body: c.attributes.body, willpower: c.attributes.willpower, survival: c.skills.find(entry => entry.name === 'Выживание')?.rating ?? null, selected: [...document.querySelectorAll('#lifeStage-career .life-option.is-selected')].map(node => node.dataset.lifeOption) };
+  })()`);
+  check('Реальная жизнь: «Охотник за головами» добавляет 100 Кармы, 4 года, атрибуты, умения и знания', lifeFirstCareer.spent === '260' && lifeFirstCareer.remaining === '490' && lifeFirstCareer.age23 && lifeFirstCareer.body === 2 && lifeFirstCareer.willpower === 3 && lifeFirstCareer.survival === 1 && lifeFirstCareer.selected.includes('career-bounty-hunter'), JSON.stringify(lifeFirstCareer));
+  await click('.life-option[data-life-option="career-celebrity"]');
+  await sleep(180);
+  const lifeCelebrityStart = await evaluate(`(() => {
+    const budget = document.getElementById('lifeBudget');
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age27: (budget?.textContent || '').includes('Возраст: 27 лет'), careers: (c.creation.life.careers || []).length, attrSelects: document.querySelectorAll('select[data-life-option="career-celebrity"][data-life-choice-id^="c"]').length, poolSelects: document.querySelectorAll('select[data-life-option="career-celebrity"][data-life-pool-skill]').length, warnings: document.querySelectorAll('#mainContent .warning-box').length };
+  })()`);
+  check('Можно взять вторую карьеру: «Знаменитость» доводит возраст до 27 лет, а её выборы пула ждут заполнения', lifeCelebrityStart.spent === '360' && lifeCelebrityStart.remaining === '390' && lifeCelebrityStart.age27 && lifeCelebrityStart.careers === 2 && lifeCelebrityStart.attrSelects >= 2 && lifeCelebrityStart.poolSelects >= 1 && lifeCelebrityStart.warnings > 0, JSON.stringify(lifeCelebrityStart));
+  await setValue('select[data-life-option="career-celebrity"][data-life-choice-id="c1"]', 'agility', 'change');
+  await sleep(120);
+  await setValue('select[data-life-option="career-celebrity"][data-life-choice-id="c2"]', 'strength', 'change');
+  await sleep(120);
+  await setValue('select[data-life-option="career-celebrity"][data-life-choice-id="c3"]', 'Спорт', 'change');
+  await sleep(150);
+  await setValue('select[data-life-option="career-celebrity"][data-life-choice-id="skillPool"][data-life-pool-new="1"]', 'Выступление', 'change');
+  await sleep(180);
+  await setValue('input[data-life-option="career-celebrity"][data-life-choice-id="skillPool"][data-life-pool-points][data-life-pool-name="Выступление"]', '3', 'change');
+  await sleep(150);
+  await setValue('select[data-life-option="career-celebrity"][data-life-choice-id="skillPool"][data-life-pool-new="1"]', 'Лидерство', 'change');
+  await sleep(180);
+  await setValue('input[data-life-option="career-celebrity"][data-life-choice-id="skillPool"][data-life-pool-points][data-life-pool-name="Лидерство"]', '3', 'change');
+  await sleep(200);
+  const lifeFull = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    const skill = name => c.skills.find(entry => entry.name === name)?.rating ?? null;
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age: c.creation.life, agility: c.attributes.agility, strength: c.attributes.strength, charisma: c.attributes.charisma, performance: skill('Выступление'), leadership: skill('Лидерство'), sport: c.knowledge.find(entry => entry.name === 'Спорт')?.rating ?? null, warnings: document.querySelectorAll('#mainContent .warning-box').length, status: [...document.querySelectorAll('.life-pool-status')].map(node => node.textContent).join(' | ') };
+  })()`);
+  check('Все выборы Знаменитости заполнены, включая пул из 6 очков (3 Выступление + 3 Лидерство); итог 360 Кармы, 390 остатка', lifeFull.spent === '360' && lifeFull.remaining === '390' && lifeFull.agility === 2 && lifeFull.strength === 2 && lifeFull.charisma === 4 && lifeFull.performance === 3 && lifeFull.leadership === 3 && lifeFull.sport === 3 && lifeFull.warnings === 0 && lifeFull.status.includes('распределено 6 из 6'), JSON.stringify(lifeFull));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove()); document.getElementById('lifeBudget')?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('74-life-modules-full.png');
+  await evaluate("document.querySelector('#lifeStage-education .life-current')?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('75-life-modules-education-pool.png');
+  await evaluate("[...document.querySelectorAll('#lifeStage-career .life-current')].find(node => node.textContent.includes('Знаменитость'))?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('76-life-modules-career-pool.png');
+  await evaluate("document.getElementById('lifeRemainder')?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('77-life-modules-remainder.png');
+
+  // --- Spend the remaining Karma and buy off a module negative quality ---
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Life character for remainder');
+  await setValue('[data-num-bind="attributes.body"]', '3', 'change');
+  await sleep(180);
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Модули Жизни'", 'Life creation after Body increase');
+  const lifeAfterBody = await evaluate(`(() => {
+    const budget = document.getElementById('lifeBudget');
+    const line = document.querySelector('[data-pointbuy-line="attributes"]');
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', attrCost: line?.dataset.pointbuyCost || '', title: line?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('Повышение Тела с 2 до 3 после модулей стоит 15 Кармы: 375 из 750, остаток 375', lifeAfterBody.spent === '375' && lifeAfterBody.remaining === '375' && lifeAfterBody.attrCost === '15' && lifeAfterBody.title.includes('Атрибуты'), JSON.stringify(lifeAfterBody));
+  await click('#mainNav [data-nav="qualities"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Качества'", 'Life qualities buyoff');
+  const removedModuleQuality = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('.quality-row')].find(node => node.querySelector('.quality-row-name')?.textContent.trim() === 'ГРЕшник');
+    if (!row) return false;
+    row.querySelector('[data-action="remove-row"]')?.click();
+    return true;
+  })()`);
+  await sleep(220);
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Модули Жизни'", 'Life creation after quality buyoff');
+  const lifeAfterBuyoff = await evaluate(`(() => {
+    const budget = document.getElementById('lifeBudget');
+    const line = document.querySelector('[data-pointbuy-line="qualities"]');
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', qualityCost: line?.dataset.pointbuyCost || '', title: line?.textContent.replace(/\\s+/g, ' ').trim() || '', stillThere: c.qualities.some(entry => entry.name === 'ГРЕшник') };
+  })()`);
+  check('Выкуп модульного недостатка «ГРЕшник» стоит 5 Кармы и учитывается в доборе', removedModuleQuality && lifeAfterBuyoff.spent === '380' && lifeAfterBuyoff.remaining === '370' && lifeAfterBuyoff.qualityCost === '5' && lifeAfterBuyoff.stillThere === false && lifeAfterBuyoff.title.includes('выкуп 5'), JSON.stringify(lifeAfterBuyoff));
 
   // --- Qualities: positive-only picker, effect descriptions, fixed costs and levels ---
   await reloadToDemo();
@@ -1967,6 +2084,29 @@ async function testFlow() {
   })()`);
   check('На телефоне «Покупка за Очки» показывает бюджет 800 и одну колонку реестра без переполнения', mobilePointBuy.method === 'pointbuy' && mobilePointBuy.budget === '800' && mobilePointBuy.spent === '0' && mobilePointBuy.lines === 13 && mobilePointBuy.overflow <= 1 && mobilePointBuy.columns.split(' ').length === 1 && mobilePointBuy.lineWidth > 250 && mobilePointBuy.lineWidth <= mobilePointBuy.viewport, JSON.stringify(mobilePointBuy));
   await screenshot('47-mobile-pointbuy.png');
+
+  // --- Mobile Life Modules: long grouped catalog, pool allocator and no horizontal scroll ---
+  await evaluate("document.getElementById('menuToggle').click()");
+  await sleep(150);
+  await click('.sidebar-actions [data-action="new-character"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'mobile Life Modules new-sheet modal');
+  await click('input[name="newCharacterMethod"][value="life"]');
+  await click('[data-action="new-blank"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Модули Жизни'", 'mobile Life Modules creation');
+  await click('.life-option[data-life-option="edu-community-college-metahumanities"]');
+  await sleep(180);
+  const mobileLife = await evaluate(`(() => {
+    const budget = document.getElementById('lifeBudget');
+    const pool = document.querySelector('.life-pool-grid');
+    const grid = document.querySelector('#lifeStage-nationality .life-country-grid');
+    const poolRect = pool?.getBoundingClientRect();
+    const bodyRect = document.querySelector('#lifeStage-education')?.getBoundingClientRect();
+    return { method: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.creation.method, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', overflow: document.documentElement.scrollWidth - innerWidth, poolInputs: document.querySelectorAll('.life-pool-grid input').length, poolColumns: pool ? getComputedStyle(pool).gridTemplateColumns.split(' ').length : 0, poolWidth: Math.round(poolRect?.width || 0), bodyWidth: Math.round(bodyRect?.width || 0), sectionOverflow: (bodyRect?.right || 0) - innerWidth, countryColumns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0, variantGroups: document.querySelectorAll('#lifeStage-education .life-variant-group').length };
+  })()`);
+  check('На телефоне «Модули Жизни» не дают горизонтального переполнения, а пул знаний складывается в одну колонку', mobileLife.method === 'life' && mobileLife.budget === '750' && mobileLife.spent === '55' && mobileLife.overflow <= 1 && mobileLife.poolInputs === 3 && mobileLife.poolColumns === 1 && mobileLife.poolWidth <= mobileLife.bodyWidth + 1 && mobileLife.sectionOverflow <= 0 && mobileLife.countryColumns === 1 && mobileLife.variantGroups === 5, JSON.stringify(mobileLife));
+  await evaluate("document.querySelector('#lifeStage-education .life-current')?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('78-mobile-life-education-pool.png');
 
   // Restore desktop for future runs.
   await send('Emulation.clearDeviceMetricsOverride');

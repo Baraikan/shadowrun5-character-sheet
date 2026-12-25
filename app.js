@@ -73,6 +73,8 @@
   const POINT_BUY_MAGIC_COST = { magician: 30, mystic: 35, aspect: 15, adept: 20, technomancer: 15, mundane: 0 };
   const LIFE_DATA = window.SR_LIFE_DATA || { stages: [], nationalities: [], childhood: [] };
   const LIFE_BUDGET = 750;
+  const LIFE_MAX_NUYEN_KARMA = 200;
+  const LIFE_NUYEN_PER_KARMA = 2000;
   const METATYPE_GROUPS = [
     { id: 'core', label: 'Базовые метатипы' },
     { id: 'variant', label: 'Метаварианты · Run Faster' },
@@ -479,6 +481,15 @@
           const clean = {};
           for (const [choiceId, value] of Object.entries(choices)) {
             if (typeof value === 'string') clean[choiceId] = value;
+            else if (value && typeof value === 'object' && !Array.isArray(value)) {
+              const pool = {};
+              for (const [key, amount] of Object.entries(value)) {
+                if (key !== '__proto__' && typeof amount === 'number' && Number.isFinite(amount) && amount >= 0) {
+                  pool[key] = Math.floor(amount);
+                }
+              }
+              clean[choiceId] = pool;
+            }
           }
           creation.life.choices[moduleId] = clean;
         }
@@ -1504,21 +1515,71 @@
     const next = {};
     for (const choice of option.choices || []) {
       const value = previous[choice.id];
-      next[choice.id] = typeof value === 'string' ? value : '';
+      if (['knowledgePool', 'skillPool'].includes(choice.type)) {
+        next[choice.id] = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+      } else {
+        next[choice.id] = typeof value === 'string' ? value : '';
+      }
     }
     life.choices[option.id] = next;
     return next;
   }
 
+  function lifeStageSelectedIds(life, stage) {
+    const stateKey = stage.multiple ? (stage.stateKey || `${stage.id}s`) : stage.id;
+    if (stage.multiple) return Array.isArray(life[stateKey]) ? life[stateKey] : [];
+    return life[stateKey] ? [life[stateKey]] : [];
+  }
+
+  function lifePoolValues(choice, value) {
+    const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const out = {};
+    if (choice.type === 'knowledgePool') {
+      for (const item of choice.items || []) {
+        const amount = int(raw[item], 0);
+        if (amount > 0) out[item] = amount;
+      }
+    } else if (choice.type === 'skillPool') {
+      for (const [name, points] of Object.entries(raw)) {
+        const amount = int(points, 0);
+        if (name.trim() && amount > 0) out[name] = amount;
+      }
+    }
+    return out;
+  }
+
+  function lifeChoiceIssue(choice, value) {
+    if (choice.type === 'knowledgePool' || choice.type === 'skillPool') {
+      const distributed = lifePoolValues(choice, value);
+      const total = Object.values(distributed).reduce((sum, amount) => sum + amount, 0);
+      if (!total) return `распределите ${choice.total} очков`;
+      if (total !== num(choice.total, 0)) return `распределите ровно ${choice.total} очков (сейчас ${total})`;
+      if (choice.type === 'knowledgePool') {
+        const filled = Object.entries(distributed).filter(([, amount]) => amount > 0);
+        if (choice.requireAll && filled.length < (choice.items || []).length) return 'распределите ранги по всем предметам';
+        if (num(choice.requireCount, 0) && filled.length < num(choice.requireCount)) return `распределите ранги как минимум по ${choice.requireCount} предметам`;
+        for (const [item, amount] of Object.entries(distributed)) {
+          if (num(choice.max, 0) && amount > num(choice.max)) return `«${item}»: не более ${choice.max} рангов`;
+          if (num(choice.min, 0) && amount > 0 && amount < num(choice.min)) return `«${item}»: минимум ${choice.min} ранга`;
+        }
+      } else {
+        for (const [name, amount] of Object.entries(distributed)) {
+          if (num(choice.max, 0) && amount > num(choice.max)) return `«${name}»: не более ${choice.max} рангов`;
+        }
+      }
+      return '';
+    }
+    if (value === undefined || value === null || typeof value === 'object') return 'выберите значение';
+    return String(value).trim() ? '' : 'выберите значение';
+  }
+
   function lifeSelectedModules(life) {
     const selected = [];
-    for (const stage of ['nationality', 'childhood', 'youth', 'education']) {
-      const option = lifeOptionById(life[stage]);
-      if (option) selected.push(option);
-    }
-    for (const id of life.careers || []) {
-      const option = lifeOptionById(id);
-      if (option) selected.push(option);
+    for (const stage of LIFE_DATA.stages || []) {
+      for (const id of lifeStageSelectedIds(life, stage)) {
+        const option = lifeOptionById(id);
+        if (option) selected.push(option);
+      }
     }
     return selected;
   }
@@ -1538,9 +1599,20 @@
 
       const values = life.choices?.[option.id] || {};
       for (const choice of option.choices || []) {
-        const value = values[choice.id] !== undefined && values[choice.id] !== null
-          ? String(values[choice.id]).trim()
-          : '';
+        const rawValue = values[choice.id];
+        if (choice.type === 'knowledgePool') {
+          for (const [item, amount] of Object.entries(lifePoolValues(choice, rawValue))) {
+            grant.knowledge.push({ name: item, category: choice.category || 'Академическое', rating: amount, note: choice.label || '' });
+          }
+          continue;
+        }
+        if (choice.type === 'skillPool') {
+          for (const [name, amount] of Object.entries(lifePoolValues(choice, rawValue))) {
+            grant.skills[name] = (grant.skills[name] || 0) + amount;
+          }
+          continue;
+        }
+        const value = rawValue !== undefined && rawValue !== null ? String(rawValue).trim() : '';
         if (!value) continue;
         const amount = num(choice.amount, 1);
         if (choice.type === 'attr') {
@@ -1572,6 +1644,126 @@
     return parts.slice(0, limit).join(' · ') + (parts.length > limit ? ` · ещё ${parts.length - limit}` : '');
   }
 
+  function lifeBaselineQualities(grant) {
+    const byName = new Map();
+    for (const quality of grant.qualities || []) {
+      const key = norm(quality.name);
+      const existing = byName.get(key);
+      if (existing && num(existing.karma) >= num(quality.karma)) continue;
+      byName.set(key, quality);
+    }
+    return [...byName.values()];
+  }
+
+  function computeLifeRemainder(character, grant, derived, meta, creation) {
+    const attrDetails = ATTRS.map(key => {
+      const limit = meta.attrs[key] || { min: 1, max: 30 };
+      const min = num(limit.min, 1);
+      const max = num(limit.max, 30);
+      const baseline = clamp(min + num(grant.attrs[key], 0), min, max);
+      const value = num(character.attributes[key], baseline);
+      return {
+        key, label: ATTR_LABELS[key], value, baseline, min, max,
+        cost: karmaLadderCost(baseline, value, 5), below: value < min, over: value > max,
+      };
+    });
+    const attrCost = attrDetails.reduce((sum, item) => sum + item.cost, 0);
+    const edgeBase = num(meta.edge?.min, 1);
+    const edgeCost = karmaLadderCost(edgeBase, character.edge, 5);
+    const type = creation.type;
+    const magicBase = ['magician', 'mystic', 'aspect', 'adept'].includes(type) ? 1 : 0;
+    const resonanceBase = type === 'technomancer' ? 1 : 0;
+    const magicCost = karmaLadderCost(magicBase, character.magic, 5);
+    const resonanceCost = karmaLadderCost(resonanceBase, character.resonance, 5);
+
+    const currentGroups = new Map((character.skillGroups || []).map(group => [norm(group.name), num(group.rating)]));
+    const baseGroups = new Map(Object.entries(grant.groups || {}).map(([name, value]) => [norm(name), clamp(int(value, 0), 0, 7)]));
+    const baseSkills = new Map(Object.entries(grant.skills || {}).map(([name, value]) => [norm(name), clamp(int(value, 0), 0, 7)]));
+    let currentSkillCost = (character.skillGroups || []).reduce((sum, group) => sum + karmaLadderCost(0, group.rating, 5), 0);
+    for (const skill of (character.skills || []).filter(entry => !isKnowledgeSkill(entry))) {
+      const personal = num(skill.rating, 0);
+      const groupRating = skillGroupRatingFor(skill, character);
+      if (personal > groupRating) currentSkillCost += karmaLadderCost(groupRating, personal, 2);
+    }
+    let baseSkillCost = 0;
+    for (const [name, rating] of baseGroups) {
+      if (DATA.skillGroups.some(group => norm(group.name) === name)) baseSkillCost += karmaLadderCost(0, rating, 5);
+    }
+    const baseSkillNames = new Set(baseSkills.keys());
+    for (const group of DATA.skillGroups || []) {
+      if ((baseGroups.get(norm(group.name)) || 0) <= 0) continue;
+      for (const member of group.skills || []) baseSkillNames.add(norm(member));
+    }
+    for (const name of baseSkillNames) {
+      const group = (DATA.skillGroups || []).find(item => (item.skills || []).some(member => norm(member) === name));
+      const groupRating = group ? (baseGroups.get(norm(group.name)) || 0) : 0;
+      const personal = baseSkills.get(name) || 0;
+      if (personal > groupRating) baseSkillCost += karmaLadderCost(groupRating, personal, 2);
+    }
+    const activeSkillCost = Math.max(0, currentSkillCost - baseSkillCost);
+
+    const baseSpecCount = Object.values(grant.specs || {}).filter(spec => String(spec || '').trim()).length;
+    const currentSpecCount = (character.skills || []).filter(skill => !isKnowledgeSkill(skill) && String(skill.spec || '').trim()).length
+      + (character.knowledge || []).filter(entry => {
+        const spec = String(entry.spec || '').trim();
+        return spec && norm(spec) !== 'родной язык';
+      }).length;
+    const specializationCount = Math.max(0, currentSpecCount - baseSpecCount);
+    const specializationCost = specializationCount * 7;
+
+    const baselineQualities = lifeBaselineQualities(grant);
+    const baseQualityNames = new Set(baselineQualities.map(quality => norm(quality.name)));
+    let moduleNegativePresent = 0;
+    let buyoffCost = 0;
+    for (const baseQuality of baselineQualities) {
+      if (baseQuality.polarity !== 'negative') continue;
+      const present = (character.qualities || []).some(quality => norm(quality.name) === norm(baseQuality.name));
+      if (present) moduleNegativePresent += num(baseQuality.karma);
+      else buyoffCost += num(baseQuality.karma);
+    }
+    let newPositiveCost = 0;
+    let newNegativeRaw = 0;
+    for (const quality of character.qualities || []) {
+      if (baseQualityNames.has(norm(quality.name))) continue;
+      if (quality.polarity === 'positive') newPositiveCost += qualityValue(quality);
+      else newNegativeRaw += qualityValue(quality);
+    }
+    const newNegativeUsable = Math.min(newNegativeRaw, Math.max(0, 25 - moduleNegativePresent));
+    const qualityCost = buyoffCost + newPositiveCost - newNegativeUsable;
+    const negativeTotal = moduleNegativePresent + newNegativeRaw;
+
+    const spellCost = (character.spells || []).length * 5;
+    const powerPoints = derived.powerPoints;
+    const powerCost = type === 'mystic' ? roundTo(powerPoints * 5, 2) : 0;
+    const nuyenSpent = derived.nuyenSpent;
+    const gearKarma = Math.min(LIFE_MAX_NUYEN_KARMA, Math.ceil(nuyenSpent / LIFE_NUYEN_PER_KARMA));
+    const contactTotal = (character.contacts || []).reduce((sum, contact) => sum + num(contact.connection, 1) + num(contact.loyalty, 1), 0);
+    const contactFree = Math.max(0, num(derived.attrs.charisma)) * 3;
+    const contactKarma = Math.max(0, contactTotal - contactFree);
+
+    const lines = [
+      { key: 'attributes', label: 'Атрибуты', detail: 'Повышения сверх модульной базы', cost: attrCost, action: 'character', actionLabel: 'К атрибутам', jump: 'attributes' },
+      { key: 'edge', label: 'Грань', detail: `Минимум ${fmt(edgeBase)} → ${fmt(character.edge)}`, cost: edgeCost, action: 'character', actionLabel: 'Грань и Магия', jump: 'special' },
+      { key: 'magic', label: 'Магия', detail: magicBase ? `Старт ${magicBase} → ${fmt(character.magic)}` : 'Путь не даёт Магию', cost: magicCost, action: 'character', actionLabel: 'К Магии', jump: 'special' },
+      { key: 'resonance', label: 'Резонанс', detail: resonanceBase ? `Старт ${resonanceBase} → ${fmt(character.resonance)}` : 'Доступен только техноманту', cost: resonanceCost, action: 'character', actionLabel: 'К Резонансу', jump: 'special' },
+      { key: 'skills', label: 'Умения и группы', detail: 'Повышения сверх модульных рангов', cost: activeSkillCost, action: 'skills', actionLabel: 'К умениям' },
+      { key: 'specializations', label: 'Специализации', detail: `${specializationCount} × 7 Кармы сверх модульных`, cost: specializationCost, action: 'skills', actionLabel: 'К умениям' },
+      { key: 'qualities', label: 'Качества', detail: `Новые достоинства ${fmt(newPositiveCost)} + выкуп ${fmt(buyoffCost)} − новые недостатки ${fmt(newNegativeUsable)}`, cost: qualityCost, action: 'qualities', actionLabel: 'К качествам' },
+      { key: 'spells', label: 'Заклинания', detail: `${(character.spells || []).length} × 5 Кармы`, cost: spellCost, action: 'magic', actionLabel: 'К магии' },
+      { key: 'powers', label: 'Силы адепта', detail: type === 'mystic' ? `${fmtAuto(powerPoints, 2)} ОС × 5 Кармы` : type === 'adept' ? `${fmtAuto(powerPoints, 2)} ОС в пределах Магии` : 'Нет пути адепта', cost: powerCost, action: 'magic', actionLabel: 'К магии' },
+      { key: 'gear', label: 'Снаряжение', detail: `${fmtMoney(nuyenSpent)} → ${fmt(gearKarma)} Кармы`, cost: gearKarma, action: 'gear', actionLabel: 'К снаряжению' },
+      { key: 'contacts', label: 'Контакты', detail: `${contactTotal} из ${contactFree} бесплатных`, cost: contactKarma, action: 'notes', actionLabel: 'К контактам' },
+    ];
+    const total = lines.reduce((sum, line) => sum + line.cost, 0);
+    return {
+      lines, total, attrDetails, attrCost, edgeCost, magicCost, resonanceCost, activeSkillCost,
+      specializationCount, specializationCost, positiveCost: newPositiveCost, negativeRaw: newNegativeRaw,
+      negativeUsable: newNegativeUsable, negativeTotal, moduleNegativePresent, buyoffCost, qualityCost,
+      spellCost, powerCost, powerPoints, gearKarma, nuyenSpent, contactTotal, contactFree, contactKarma,
+      magicBase, resonanceBase, metatypeCost: 0,
+    };
+  }
+
   function computeLifePlan(character = state.character) {
     const creation = getCreation(character);
     const meta = currentMetatype(character);
@@ -1582,33 +1774,84 @@
     const metatypeCost = Object.prototype.hasOwnProperty.call(POINT_BUY_METATYPE_COST, meta.id) ? POINT_BUY_METATYPE_COST[meta.id] : 0;
     const magicQualityCost = Object.prototype.hasOwnProperty.call(POINT_BUY_MAGIC_COST, creation.type) ? POINT_BUY_MAGIC_COST[creation.type] : 0;
     const moduleCost = selectedOptions.reduce((sum, option) => sum + num(option.cost), 0);
-    const spent = metatypeCost + magicQualityCost + moduleCost;
+    const moduleSpent = metatypeCost + magicQualityCost + moduleCost;
+    const remainder = computeLifeRemainder(character, grant, d, meta, creation);
+    const spent = moduleSpent + remainder.total;
     const remaining = LIFE_BUDGET - spent;
     const warnings = [];
     for (const stage of LIFE_DATA.stages || []) {
-      if (stage.required && !life[stage.id]) warnings.push(`Шаг «${stage.label}»: выберите модуль`);
+      if (stage.required && lifeStageSelectedIds(life, stage).length === 0) warnings.push(`Шаг «${stage.label}»: выберите модуль`);
     }
+    const prerequisiteWarnings = [];
+    const magicPathFor = { 'magic-magician': 'magician', 'magic-adept': 'adept', 'magic-aspect': 'aspect', 'magic-mystic': 'mystic' };
+    for (const option of selectedOptions) {
+      const requiredPath = magicPathFor[option.id];
+      if (requiredPath && creation.type !== requiredPath) {
+        prerequisiteWarnings.push(`«${option.title}» требует купить качество пути «${creationTypeLabel(requiredPath)}»`);
+      }
+    }
+    const mercenary = selectedOptions.some(option => option.parentId === 'service-tour-of-duty-mercenary');
+    const mercenaryUnlocked = selectedOptions.some(option => !option.parentId?.includes('mercenary') && (
+      option.parentId === 'career-corporate'
+      || option.parentId === 'career-shadow-work-shadowrunner'
+      || String(option.parentId || '').startsWith('service-')
+    ));
+    if (mercenary && !mercenaryUnlocked) {
+      prerequisiteWarnings.push('Служба (Наёмник) доступна только после другой службы, Корпоративного работника или Теневой работы');
+    }
+    const medicalCorps = selectedOptions.some(option => option.title === 'Медицинский корпус');
+    const medicalEducation = selectedOptions.some(option => option.stage === 'education' && ['Медицина', 'Медсестра'].includes(option.title));
+    if (medicalCorps && !medicalEducation) {
+      prerequisiteWarnings.push('Для Медицинского корпуса нужно дальнейшее образование «Медицина» или «Медсестра»');
+    }
+    warnings.push(...prerequisiteWarnings);
+    const choiceIssues = [];
     for (const option of selectedOptions) {
       const values = life.choices?.[option.id] || {};
-      const missing = (option.choices || []).filter(choice => !String(values[choice.id] ?? '').trim());
-      if (missing.length) warnings.push(`${option.title}: заполните выборы — ${missing.map(choice => choice.label).join(', ')}`);
+      for (const choice of option.choices || []) {
+        const issue = lifeChoiceIssue(choice, values[choice.id]);
+        if (issue) choiceIssues.push(`${option.title}: заполните выборы — ${choice.label}: ${issue}`);
+      }
     }
+    warnings.push(...choiceIssues);
     if (remaining < 0) warnings.push(`Бюджет Модулей Жизни превышен на ${fmt(-remaining)} Кармы`);
+    if (remainder.newNegativeRaw > 0 && remainder.newNegativeRaw > remainder.newNegativeUsable) {
+      warnings.push(`Новые недостатки дают ${fmt(remainder.newNegativeRaw)} Кармы, но с учётом модульных недостатков засчитано ${fmt(remainder.newNegativeUsable)} (лимит 25)`);
+    }
+    const belowAttrs = remainder.attrDetails.filter(item => item.below).map(item => item.label);
+    const overAttrs = remainder.attrDetails.filter(item => item.over).map(item => item.label);
+    if (belowAttrs.length) warnings.push(`Ниже минимума метатипа: ${belowAttrs.join(', ')}`);
+    if (overAttrs.length) warnings.push(`Выше природного максимума: ${overAttrs.join(', ')}`);
+    if (remainder.activeSkillCost > 0) {
+      const tooHigh = character.skills.filter(skill => !isKnowledgeSkill(skill) && num(skill.rating) > 7);
+      if (tooHigh.length) warnings.push(`Активные умения выше 7: ${tooHigh.map(skill => skill.name).join(', ')}`);
+    }
+    if (creation.type !== 'mundane' && num(character.magic) < remainder.magicBase) warnings.push(`Магия ниже стартового значения ${remainder.magicBase}`);
+    if (creation.type === 'technomancer' && num(character.resonance) < remainder.resonanceBase) warnings.push('Резонанс ниже стартового значения 1 для техноманта');
+    if ((creation.type === 'adept' || creation.type === 'mystic') && remainder.powerPoints > num(d.effectiveMagic)) {
+      warnings.push(`Очки силы (${fmtAuto(remainder.powerPoints, 2)}) превышают Магию (${fmt(d.effectiveMagic)})`);
+    }
+    if (remainder.gearKarma >= LIFE_MAX_NUYEN_KARMA && remainder.nuyenSpent > LIFE_MAX_NUYEN_KARMA * LIFE_NUYEN_PER_KARMA) {
+      warnings.push(`Снаряжение дороже ${fmtMoney(LIFE_MAX_NUYEN_KARMA * LIFE_NUYEN_PER_KARMA)} — максимум ${LIFE_MAX_NUYEN_KARMA} Кармы на нюйены`);
+    }
+    for (const contact of character.contacts || []) {
+      const oneContact = num(contact.connection, 1) + num(contact.loyalty, 1);
+      if (oneContact > 7) warnings.push(`Контакт «${contact.name || 'без имени'}» стоит ${oneContact} Кармы — максимум 7 за контакт`);
+    }
     let age = 0;
     for (const stage of LIFE_DATA.stages || []) {
-      if (!life[stage.id]) continue;
-      const option = lifeOptionById(life[stage.id]);
-      if (stage.age) age = Math.max(age, num(stage.age, 0));
-      if (option?.years) age += num(option.years, 0);
+      if (stage.age && lifeStageSelectedIds(life, stage).length) age = Math.max(age, num(stage.age, 0));
     }
+    for (const option of selectedOptions) age += num(option.years, 0);
     const knowledgeBudget = Math.max(0, (d.attrs.logic + d.attrs.intuition) * 2);
     const knowledgeSpent = character.skills.reduce((sum, skill) => sum + (isKnowledgeSkill(skill) ? num(skill.rating) : 0), 0)
       + (character.knowledge || []).filter(entry => !entry.lifeSource).reduce((sum, entry) => sum + num(entry.rating), 0);
-    const complete = (LIFE_DATA.stages || []).filter(stage => stage.required).every(stage => Boolean(life[stage.id]))
-      && !warnings.some(text => text.includes('заполните выборы'));
+    const complete = (LIFE_DATA.stages || []).filter(stage => stage.required).every(stage => lifeStageSelectedIds(life, stage).length > 0)
+      && choiceIssues.length === 0 && prerequisiteWarnings.length === 0 && remaining >= 0;
     return {
       method: 'life', creation, meta, derived: d, life, selectedOptions, grant,
-      budget: LIFE_BUDGET, spent, remaining, moduleCost, metatypeCost, magicQualityCost,
+      budget: LIFE_BUDGET, spent, remaining, moduleSpent, moduleCost, metatypeCost, magicQualityCost,
+      remainder, lines: remainder.lines, extraSpent: remainder.total,
       warnings, complete, age, knowledgeBudget, knowledgeSpent,
     };
   }
@@ -2231,7 +2474,7 @@
       ? (plan.remaining >= 0 ? `${fmt(plan.remaining)} Кармы осталось` : `перерасход ${fmt(-plan.remaining)}`)
       : `${plan.assignedCount} из 5`;
     const countersNote = plan.method === 'life'
-      ? `Бюджет Модулей Жизни: ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы; возраст — ${plan.age ? `${fmt(plan.age)} лет` : 'не определён'}. Доступны выбранные этапы биографии; остаток Кармы будет учитываться после сборки полного пути.`
+      ? `Бюджет Модулей Жизни: ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы; возраст — ${plan.age ? `${fmt(plan.age)} лет` : 'не определён'}. Добор за остаток Кармы учитывается в реестре на вкладке «Создание».`
       : plan.method === 'pointbuy'
         ? `Израсходовано ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы. Покупки — в разделах «Персонаж», «Умения», «Качества», «Магия», «Снаряжение» и «Контакты».`
         : 'Компактные счётчики по назначенным приоритетам. Матрица и выбор типа персонажа — на вкладке «Создание».';
@@ -2621,15 +2864,17 @@
 
   function lifeCompactCountersHtml(plan) {
     return `<div class="compact-budget-grid">${(LIFE_DATA.stages || []).map(stage => {
-      const option = lifeOptionById(plan.life[stage.id]);
-      const cost = option ? num(option.cost) : 0;
-      return `<div class="compact-budget ${option ? 'is-done' : 'is-incomplete'}" data-life-counter="${esc(stage.id)}">
-        <div class="compact-budget-head"><span class="micro">${esc(stage.label)}</span><span class="compact-budget-status">${option ? 'выбран' : 'не выбран'}</span></div>
-        <div class="compact-budget-numbers"><strong>${option ? fmt(cost) : '—'}</strong><span>Кармы</span></div>
-        <div class="meter compact-meter"><div class="meter-fill${option ? ' is-done' : ''}" style="width:${option ? 100 : 0}%"></div></div>
+      const ids = lifeStageSelectedIds(plan.life, stage);
+      const selected = ids.map(lifeOptionById).filter(Boolean);
+      const cost = selected.reduce((sum, option) => sum + num(option.cost), 0);
+      const status = ids.length ? (stage.multiple ? `${ids.length} ${plural(ids.length, ['модуль', 'модуля', 'модулей'])}` : 'выбран') : (stage.required ? 'не выбран' : 'пропущено');
+      return `<div class="compact-budget ${ids.length ? 'is-done' : 'is-incomplete'}" data-life-counter="${esc(stage.id)}">
+        <div class="compact-budget-head"><span class="micro">${esc(stage.label)}</span><span class="compact-budget-status">${esc(status)}</span></div>
+        <div class="compact-budget-numbers"><strong>${ids.length ? fmt(cost) : '—'}</strong><span>Кармы</span></div>
+        <div class="meter compact-meter"><div class="meter-fill${ids.length ? ' is-done' : ''}" style="width:${ids.length ? 100 : 0}%"></div></div>
       </div>`;
     }).join('')}</div>
-    <p class="save-note" style="margin-top:10px">Модули Жизни: ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы израсходовано${plan.age ? `, возраст — ${fmt(plan.age)} лет` : ''}. ${plan.complete ? 'Доступные этапы выбраны.' : 'Заполните обязательные этапы на вкладке «Создание».'}</p>`;
+    <p class="save-note" style="margin-top:10px">Модули Жизни: ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы израсходовано${plan.age ? `, возраст — ${fmt(plan.age)} лет` : ''}. ${plan.complete ? 'Обязательные этапы и выборы готовы.' : 'Заполните обязательные этапы и выборы на вкладке «Создание».'}</p>`;
   }
 
   function renderKarmaBreakdownHtml(plan) {
@@ -2731,15 +2976,75 @@
     return plan.sum10 ? renderCreationSumToTen(plan) : renderCreationPriority(plan);
   }
 
-  function lifeOptionButtonHtml(option, selectedId) {
-    const selected = option.id === selectedId;
-    return `<button class="life-option${selected ? ' is-selected' : ''}" type="button" role="radio" aria-checked="${selected}" data-action="select-life-module" data-life-stage="${esc(option.stage)}" data-life-option="${esc(option.id)}">
+  function lifeOptionButtonHtml(option, selected, multiple = false) {
+    return `<button class="life-option${selected ? ' is-selected' : ''}" type="button" role="${multiple ? 'checkbox' : 'radio'}" aria-checked="${selected}" data-action="select-life-module" data-life-stage="${esc(option.stage)}" data-life-option="${esc(option.id)}">
       <span class="life-option-title">${esc(option.title)}</span>
       <span class="life-option-summary">${esc(lifeSummaryShort(option, 3))}</span>
     </button>`;
   }
 
+  function lifeActiveSkillNames() {
+    const seen = new Set();
+    return (DATA.skills || []).filter(skill => {
+      const key = norm(skill.name);
+      if (isKnowledgeSkill(skill) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map(skill => skill.name);
+  }
+
+  function lifePoolStatusHtml(choice, value) {
+    const distributed = lifePoolValues(choice, value);
+    const total = Object.values(distributed).reduce((sum, amount) => sum + amount, 0);
+    const issue = lifeChoiceIssue(choice, value);
+    const status = issue
+      ? issue
+      : `Готово: распределено ${total} из ${choice.total}${choice.type === 'skillPool' ? `, не более ${choice.max} на навык` : ''}.`;
+    return `<p class="life-pool-status${issue ? ' is-warning' : ''}">${esc(status)}</p>`;
+  }
+
+  function lifeSkillPoolRowHtml(option, choice, name, amount, usedNames, isNew = false) {
+    const names = lifeActiveSkillNames();
+    const currentName = isNew ? '' : name;
+    const options = names.map(candidate => `<option value="${esc(candidate)}"${candidate === currentName ? ' selected' : ''}${usedNames.has(candidate) && candidate !== currentName ? ' disabled' : ''}>${esc(candidate)}</option>`).join('');
+    const nameAttrs = isNew ? 'data-life-pool-new="1"' : `data-life-pool-name="${esc(name)}"`;
+    const pointsAttrs = isNew ? 'data-life-pool-points-new="1"' : `data-life-pool-points data-life-pool-name="${esc(name)}"`;
+    const controlAttrs = `data-life-option="${esc(option.id)}" data-life-choice-id="${esc(choice.id)}"`;
+    return `<div class="life-pool-row"${isNew ? ' data-life-pool-row="new"' : ''}>
+      <select class="input" data-life-pool-skill ${controlAttrs} ${nameAttrs} aria-label="${isNew ? 'Добавить навык в пул' : 'Навык в пуле'}">
+        <option value="">${isNew ? '— добавить навык —' : '— выберите —'}</option>${options}
+      </select>
+      <input class="input num-field" type="number" ${controlAttrs} ${pointsAttrs} min="${isNew ? 1 : 0}" max="${esc(choice.max || 99)}" value="${isNew ? 1 : amount}" aria-label="Ранги навыка">
+    </div>`;
+  }
+
+  function lifePoolControlHtml(option, choice, value) {
+    const label = esc(choice.label);
+    if (choice.type === 'knowledgePool') {
+      const distributed = lifePoolValues(choice, value);
+      const rows = (choice.items || []).map(item => `<label class="life-pool-item">
+        <span>${esc(item)}</span>
+        <input class="input num-field" type="number" data-life-pool-item="${esc(item)}" data-life-option="${esc(option.id)}" data-life-choice-id="${esc(choice.id)}" min="0" max="${esc(choice.max || 9)}" value="${distributed[item] || 0}" aria-label="${esc(item)}">
+      </label>`).join('');
+      return `<div class="field life-choice life-pool-field">
+        <span class="field-label">${label}</span>
+        ${choice.hint ? `<p class="life-pool-hint">${esc(choice.hint)}</p>` : ''}
+        <div class="life-pool-grid">${rows}</div>
+        ${lifePoolStatusHtml(choice, value)}
+      </div>`;
+    }
+    const distributed = lifePoolValues(choice, value);
+    const usedNames = new Set(Object.keys(distributed));
+    const rows = Object.entries(distributed).map(([name, amount]) => lifeSkillPoolRowHtml(option, choice, name, amount, usedNames)).join('');
+    return `<div class="field life-choice life-pool-field">
+      <span class="field-label">${label}</span>
+      <div class="life-pool-rows">${rows}${lifeSkillPoolRowHtml(option, choice, '', 1, usedNames, true)}</div>
+      ${lifePoolStatusHtml(choice, value)}
+    </div>`;
+  }
+
   function lifeChoiceControlHtml(option, choice, value) {
+    if (choice.type === 'knowledgePool' || choice.type === 'skillPool') return lifePoolControlHtml(option, choice, value);
     const label = esc(choice.label);
     const attrs = `data-life-choice data-life-option="${esc(option.id)}" data-life-choice-id="${esc(choice.id)}"`;
     const hasOptions = Array.isArray(choice.options) && choice.options.length > 0;
@@ -2753,7 +3058,7 @@
     return `<label class="field life-choice"><span class="field-label">${label}</span><input class="input" type="text" value="${esc(value || '')}" ${attrs} autocomplete="off" placeholder="Введите значение"></label>`;
   }
 
-  function lifeSelectedPanelHtml(option, stageId, plan) {
+  function lifeSelectedPanelHtml(option, stageId, plan, multiple = false) {
     if (!option) return '';
     const values = plan.life.choices?.[option.id] || {};
     const fields = (option.choices || []).map(choice =>
@@ -2762,7 +3067,7 @@
     return `<div class="life-current">
       <div class="life-current-head">
         <div><span class="micro">Выбранный модуль</span><strong>${esc(option.title)}</strong></div>
-        <button class="link-btn" type="button" data-action="clear-life-module" data-life-stage="${esc(stageId)}">Убрать выбор</button>
+        <button class="link-btn" type="button" data-action="clear-life-module" data-life-stage="${esc(stageId)}"${multiple ? ` data-life-option="${esc(option.id)}"` : ''}>${multiple ? 'Убрать модуль' : 'Убрать выбор'}</button>
       </div>
       ${fields ? `<div class="life-choice-grid">${fields}</div>` : ''}
     </div>`;
@@ -2770,30 +3075,59 @@
 
   function lifeStagePanelHtml(stage, index, plan) {
     const options = lifeStageOptions(stage.id);
-    const selectedId = plan.life[stage.id] || '';
-    const selected = options.find(option => option.id === selectedId) || null;
+    const selectedIds = lifeStageSelectedIds(plan.life, stage);
+    const multiple = Boolean(stage.multiple);
     let optionsHtml = '';
     if (stage.id === 'nationality') {
       optionsHtml = `<div class="life-country-grid">${LIFE_DATA.nationalities.map(country => {
         const regions = options.filter(option => option.group === country.name);
         return `<div class="life-country">
           <div class="life-country-head"><strong>${esc(country.name)}</strong><small>${esc(country.fullName || '')}</small></div>
-          <div class="life-region-list" role="radiogroup" aria-label="${esc(country.name)} — регион или демография">${regions.map(option => lifeOptionButtonHtml(option, selectedId)).join('')}</div>
+          <div class="life-region-list" role="radiogroup" aria-label="${esc(country.name)} — регион или демография">${regions.map(option => lifeOptionButtonHtml(option, selectedIds.includes(option.id))).join('')}</div>
         </div>`;
       }).join('')}</div>`;
     } else {
-      optionsHtml = `<div class="life-module-grid" role="radiogroup" aria-label="${esc(stage.label)}">${options.map(option => lifeOptionButtonHtml(option, selectedId)).join('')}</div>`;
+      const groups = new Map();
+      const ungrouped = [];
+      for (const option of options) {
+        if (option.parentId) {
+          if (!groups.has(option.parentId)) groups.set(option.parentId, { title: option.parentTitle || option.title, options: [] });
+          groups.get(option.parentId).options.push(option);
+        } else {
+          ungrouped.push(option);
+        }
+      }
+      const cards = list => `<div class="life-module-grid" role="${multiple ? 'group' : 'radiogroup'}" aria-label="${esc(stage.label)}">${list.map(option => lifeOptionButtonHtml(option, selectedIds.includes(option.id), multiple)).join('')}</div>`;
+      const pieces = [];
+      if (ungrouped.length) pieces.push(cards(ungrouped));
+      for (const group of groups.values()) {
+        const isOpen = group.options.some(option => selectedIds.includes(option.id));
+        const first = group.options[0];
+        const years = num(first.years, 0);
+        const yearsLabel = years ? ([2, 3, 4].includes(years) ? `${years} года` : `${years} лет`) : '';
+        const meta = `${group.options.length} ${plural(group.options.length, ['направление', 'направления', 'направлений'])} · ${fmt(first.cost)} Кармы${yearsLabel ? ` · ${yearsLabel}` : ''}`;
+        pieces.push(`<details class="life-variant-group"${isOpen ? ' open' : ''}>
+          <summary><span class="life-variant-title">${esc(group.title)}</span><span class="life-variant-meta">${esc(meta)}</span></summary>
+          <div class="life-variant-body">${cards(group.options)}</div>
+        </details>`);
+      }
+      optionsHtml = pieces.join('');
     }
+    const selectedPanels = selectedIds.map(id => options.find(option => option.id === id)).filter(Boolean)
+      .map(option => lifeSelectedPanelHtml(option, stage.id, plan, multiple)).join('');
+    const badge = stage.id === 'education' ? 'Необязательно · 40–115 Кармы'
+      : stage.id === 'career' ? '100 Кармы за модуль'
+      : `${fmt(stage.cost)} Кармы`;
     return `<section class="panel life-stage" id="lifeStage-${esc(stage.id)}" data-life-stage-panel="${esc(stage.id)}">
       <div class="panel-head">
         <div>
-          <h2><span class="life-stage-step">${String(index + 1).padStart(2, '0')}</span>${esc(stage.label)} <span class="badge">${fmt(stage.cost)} Кармы</span></h2>
+          <h2><span class="life-stage-step">${String(index + 1).padStart(2, '0')}</span>${esc(stage.label)} <span class="badge">${esc(badge)}</span></h2>
           <p>${esc(stage.hint)}</p>
         </div>
       </div>
       <div class="panel-body">
         ${optionsHtml}
-        ${lifeSelectedPanelHtml(selected, stage.id, plan)}
+        ${selectedPanels}
       </div>
     </section>`;
   }
@@ -2801,8 +3135,10 @@
   function renderLifeModulesCreation(plan) {
     const progress = clamp(Math.round((plan.spent / plan.budget) * 100), 0, 100);
     const stagePanels = (LIFE_DATA.stages || []).map((stage, index) => lifeStagePanelHtml(stage, index, plan)).join('');
+    const afterModules = LIFE_BUDGET - plan.moduleSpent;
+    const remainder = plan.remainder;
     return `
-      ${viewHead('Конструктор', 'Создание: Модули Жизни', '750 Кармы на биографию. Выберите национальность с регионом, затем детство: модули дают атрибуты, умения, знания, языки и качества. Способ фиксируется за листом.', '')}
+      ${viewHead('Конструктор', 'Создание: Модули Жизни', '750 Кармы на биографию: национальность и регион, детство, юность, дальнейшее образование, реальная жизнь и добор за остаток Кармы. Модули дают атрибуты, умения, знания, языки и качества. Способ фиксируется за листом.', '')}
       <p class="creation-method-note">Способ создания: <strong>Модули Жизни</strong> · 750 Кармы</p>
 
       <section class="panel life-budget${plan.remaining < 0 ? ' is-over' : ''}" id="lifeBudget" data-life-spent="${plan.spent}" data-life-budget="${plan.budget}" data-life-remaining="${plan.remaining}">
@@ -2813,7 +3149,7 @@
             <span>${plan.remaining >= 0 ? `Осталось ${fmt(plan.remaining)} Кармы` : `Перерасход ${fmt(-plan.remaining)} Кармы`}</span>
           </div>
           <div class="meter"><div class="meter-fill${plan.remaining < 0 ? ' is-danger' : ''}" style="width:${progress}%"></div></div>
-          <p class="save-note">В бюджет входят стоимость метатипа, качества магического пути и выбранных модулей. Остаток можно будет потратить по правилам развития; в игру переносится не более 7 неиспользованных Кармы. Возраст: ${plan.age ? `${fmt(plan.age)} лет` : 'пока не определён'}.</p>
+          <p class="save-note">В бюджет входят метатип, качество магического пути и выбранные модули; ниже — добор за остаток Кармы по правилам развития SR5. В игру переносится не более 7 неиспользованных Кармы. Возраст: ${plan.age ? `${fmt(plan.age)} лет` : 'пока не определён'}.</p>
         </div>
       </section>
       ${plan.warnings.length ? warningBox(plan.warnings) : ''}
@@ -2825,17 +3161,23 @@
 
       <div class="life-stages">${stagePanels}</div>
 
-      <section class="panel life-roadmap">
-        <div class="panel-head"><div><h2>Дальше по биографии</h2><p>Уже работают национальность, детство и юность. Следующие этапы подключаются в этой же системе:</p></div></div>
+      <section class="panel life-remainder" id="lifeRemainder">
+        <div class="panel-head"><div><h2>Остаток Кармы <span class="badge ${plan.remaining < 0 ? 'danger' : 'acid'}">${fmt(afterModules)} после модулей</span></h2><p>Добор сверх модульной базы: атрибуты, умения, специализации, качества, заклинания, силы, снаряжение и контакты. Строки ведут в разделы листа.</p></div></div>
         <div class="panel-body">
-          <div class="life-roadmap-list">
-            <span class="life-roadmap-item"><b>04</b> Дальнейшее образование <em>0–115 Кармы</em></span>
-            <span class="life-roadmap-item"><b>05</b> Реальная жизнь <em>по 100 Кармы · можно несколько</em></span>
-            <span class="life-roadmap-item"><b>06</b> Остаток Кармы <em>атрибуты, навыки, качества, нюйены</em></span>
-          </div>
-          <p class="save-note">Юность включает 13 модулей; магическое образование показано четырьмя ветвями (Маг, Адепт, Аспектный маг, Мистический адепт). Дальнейшее образование, карьеры, служба, потолки умений и добор за остаток Кармы будут подключены следующим шагом.</p>
+          <div class="point-buy-lines">${remainder.lines.map(pointBuyLineHtml).join('')}</div>
+          <div class="point-buy-total"><span>Добор</span><strong>${fmt(remainder.total)} Кармы</strong><span>${plan.remaining >= 0 ? `Осталось ${fmt(plan.remaining)}` : `Перерасход ${fmt(-plan.remaining)}`}</span></div>
+          <p class="save-note">Бесплатные пулы: знания и языки — ${fmt(plan.knowledgeSpent)} / ${fmt(plan.knowledgeBudget)}; контакты — ${fmt(remainder.contactTotal)} / ${fmt(remainder.contactFree)}. Модульные знания и языки не расходуют пул; контакты сверх бесплатного пула учтены в доборе. Непотраченные 7 Кармы переносятся в игру; всё, что сверх них, сгорает. Изменение состава модулей пересобирает бонусы и сбрасывает ручные покупки.</p>
         </div>
-      </section>`;
+      </section>
+
+      <div class="point-buy-actions">
+        <button class="btn btn-primary" type="button" data-nav="character" data-jump="attributes">К атрибутам ${icon('arrow')}</button>
+        <button class="btn" type="button" data-nav="skills">Умения</button>
+        <button class="btn" type="button" data-nav="qualities">Качества</button>
+        <button class="btn" type="button" data-nav="magic">Магия</button>
+        <button class="btn" type="button" data-nav="gear">Снаряжение</button>
+      </div>
+      <p class="save-note point-buy-unknown">Цены добора — правила развития SR5. Комплексные формы и фокусы в этот реестр пока не входят — их нужно учитывать отдельно.</p>`;
   }
 
   function pointBuyLineHtml(line) {
@@ -5470,7 +5812,10 @@
     if (view === 'creation') {
       const creation = getCreation(ch);
       if (creation.method === 'pointbuy') return null;
-      if (creation.method === 'life') return (LIFE_DATA.stages || []).filter(stage => creation.life?.[stage.id]).length;
+      if (creation.method === 'life') {
+        const life = creation.life || blankLifeState();
+        return (LIFE_DATA.stages || []).reduce((sum, stage) => sum + lifeStageSelectedIds(life, stage).length, 0);
+      }
       return Object.values(creation.priorities).filter(Boolean).length;
     }
     if (view === 'lifestyle') return (ch.lifestyleUpgrades || []).length;
@@ -5730,8 +6075,20 @@
         const option = lifeOptionById(actionElement.dataset.lifeOption);
         if (!option || !stage || option.stage !== stage) break;
         const life = getCreation().life;
-        life[stage] = option.id;
-        ensureLifeChoices(life, option);
+        const stageDef = (LIFE_DATA.stages || []).find(item => item.id === stage);
+        if (!stageDef) break;
+        if (stageDef.multiple) {
+          const key = stageDef.stateKey || `${stageDef.id}s`;
+          if (!Array.isArray(life[key])) life[key] = [];
+          if (life[key].includes(option.id)) life[key] = life[key].filter(id => id !== option.id);
+          else {
+            life[key] = [...life[key], option.id];
+            ensureLifeChoices(life, option);
+          }
+        } else {
+          life[stage] = option.id;
+          ensureLifeChoices(life, option);
+        }
         applyLifeModulesToSheet();
         saveState();
         renderView(true);
@@ -5740,8 +6097,17 @@
       case 'clear-life-module': {
         const stage = actionElement.dataset.lifeStage;
         const life = getCreation().life;
-        if (!stage || !life[stage]) break;
-        life[stage] = null;
+        const stageDef = (LIFE_DATA.stages || []).find(item => item.id === stage);
+        if (!stage || !stageDef) break;
+        if (stageDef.multiple) {
+          const key = stageDef.stateKey || `${stageDef.id}s`;
+          const optionId = actionElement.dataset.lifeOption;
+          if (!Array.isArray(life[key]) || !life[key].length) break;
+          life[key] = optionId ? life[key].filter(id => id !== optionId) : [];
+        } else {
+          if (!life[stage]) break;
+          life[stage] = null;
+        }
         applyLifeModulesToSheet();
         saveState();
         renderView(true);
@@ -6022,6 +6388,47 @@
   function handleChange(event) {
     const target = event.target;
     if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)) return;
+
+    if (target.matches('[data-life-pool-item], [data-life-pool-points], [data-life-pool-skill]')) {
+      const option = lifeOptionById(target.dataset.lifeOption);
+      const choice = option?.choices?.find(item => item.id === target.dataset.lifeChoiceId);
+      if (!option || !choice) return;
+      const life = getCreation().life;
+      ensureLifeChoices(life, option);
+      const bucket = life.choices[option.id];
+      if (!bucket[choice.id] || typeof bucket[choice.id] !== 'object' || Array.isArray(bucket[choice.id])) bucket[choice.id] = {};
+      const pool = bucket[choice.id];
+      if (target.matches('[data-life-pool-item]')) {
+        const item = target.dataset.lifePoolItem;
+        const amount = clamp(int(target.value, 0), 0, num(choice.max, 99));
+        if (amount > 0) pool[item] = amount; else delete pool[item];
+      } else if (target.matches('[data-life-pool-points]')) {
+        const name = target.dataset.lifePoolName;
+        const amount = clamp(int(target.value, 0), 0, num(choice.max, 99));
+        if (name && amount > 0) pool[name] = amount; else if (name) delete pool[name];
+      } else {
+        const isNew = target.dataset.lifePoolNew === '1';
+        const oldName = target.dataset.lifePoolName || '';
+        const newName = String(target.value || '').trim();
+        const row = target.closest('.life-pool-row');
+        const pointsInput = row?.querySelector(isNew ? '[data-life-pool-points-new]' : '[data-life-pool-points]');
+        if (isNew) {
+          if (newName && !Object.prototype.hasOwnProperty.call(pool, newName)) {
+            pool[newName] = clamp(int(pointsInput?.value, 1), 1, num(choice.max, 99));
+          }
+        } else if (oldName && newName !== oldName) {
+          const amount = pool[oldName] || 1;
+          delete pool[oldName];
+          if (newName) pool[newName] = clamp(amount, 1, num(choice.max, 99));
+        } else if (!newName) {
+          delete pool[oldName];
+        }
+      }
+      applyLifeModulesToSheet();
+      saveState();
+      renderView(true);
+      return;
+    }
 
     if (target.matches('[data-life-choice]')) {
       const optionId = target.dataset.lifeOption;

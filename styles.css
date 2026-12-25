@@ -7608,3 +7608,146 @@ textarea::placeholder {
     padding: 11px 10px 10px;
   }
 }
+
+/* Life Modules: grouped education/career variants and allocators. */
+@media screen {
+  .life-variant-group {
+    margin-top: 8px;
+    background: rgba(var(--wash-rgb), 0.022);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+
+  .life-variant-group[open] {
+    border-color: rgba(var(--accent-rgb), 0.3);
+    background: rgba(var(--accent-rgb), 0.045);
+  }
+
+  .life-variant-group > summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 14px;
+    padding: 11px 12px;
+    cursor: pointer;
+    list-style-position: inside;
+  }
+
+  .life-variant-title {
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 650;
+    line-height: 1.2;
+  }
+
+  .life-variant-meta {
+    color: var(--dim);
+    font-size: var(--text-xs);
+  }
+
+  .life-variant-body {
+    padding: 0 10px 10px;
+  }
+
+  .life-variant-body .life-module-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .life-pool-field {
+    grid-column: 1 / -1;
+  }
+
+  .life-pool-hint {
+    margin: 2px 0 8px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+  }
+
+  .life-pool-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    margin-top: 7px;
+  }
+
+  .life-pool-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
+    background: rgba(var(--wash-rgb), 0.035);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+
+  .life-pool-item span {
+    min-width: 0;
+    color: var(--text);
+    font-size: var(--text-sm);
+  }
+
+  .life-pool-item .num-field {
+    flex: 0 0 66px;
+    width: 66px;
+    min-width: 0;
+    padding-left: 8px;
+    padding-right: 8px;
+    text-align: center;
+  }
+
+  .life-pool-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 7px;
+  }
+
+  .life-pool-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 76px;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .life-pool-row .num-field {
+    width: 76px;
+    min-width: 0;
+    text-align: center;
+  }
+
+  .life-pool-status {
+    margin: 7px 0 0;
+    color: var(--dim);
+    font-size: var(--text-xs);
+    line-height: 1.35;
+  }
+
+  .life-pool-status.is-warning {
+    color: var(--danger);
+  }
+
+  .life-remainder {
+    margin-top: 18px;
+  }
+}
+
+@media screen and (max-width: 1100px) {
+  .life-variant-body .life-module-grid,
+  .life-pool-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .life-variant-body .life-module-grid,
+  .life-pool-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .life-variant-group > summary {
+    padding: 12px 11px;
+  }
+}
