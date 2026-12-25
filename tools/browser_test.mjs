@@ -1625,9 +1625,9 @@ async function testFlow() {
   await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for junk');
   const gearWorkspace = await evaluate(`(() => {
     const tabs = [...document.querySelectorAll('.gear-tab')].map(tab => tab.textContent.replace(/\\s+/g, ' ').trim());
-    return { tabs, oldButton: Boolean(document.querySelector('[data-action="open-inventory"]')), street: Boolean(document.getElementById('streetGearPanel')), deck: Boolean(document.getElementById('cyberdeckPanel')) };
+    return { tabs, oldButton: Boolean(document.querySelector('[data-action="open-inventory"]')), street: Boolean(document.getElementById('streetGearPanel')), deck: Boolean(document.getElementById('cyberdeckPanel')), matrixPanel: Boolean(document.getElementById('matrixGearPanel')), matrixTab: Boolean(document.querySelector('.gear-tab[data-tab="matrix"]')) };
   })()`);
-  check('Снаряжение теперь объединяет только оружие, броню и уличное снаряжение; кибердека вынесена в «Матрицу»', gearWorkspace.tabs.length === 4 && gearWorkspace.tabs.some(label => label.startsWith('Уличное снаряжение')) && !gearWorkspace.tabs.some(label => label.startsWith('Кибердека')) && !gearWorkspace.oldButton && gearWorkspace.street && !gearWorkspace.deck, JSON.stringify(gearWorkspace.tabs));
+  check('Снаряжение объединяет оружие, броню, уличное снаряжение и снаряжение нетраннера; кибердека вынесена в «Матрицу»', gearWorkspace.tabs.length === 5 && gearWorkspace.tabs.some(label => label.startsWith('Уличное снаряжение')) && gearWorkspace.tabs.some(label => label.startsWith('Снаряжение нетраннера')) && !gearWorkspace.tabs.some(label => label.startsWith('Кибердека')) && !gearWorkspace.oldButton && gearWorkspace.street && gearWorkspace.matrixPanel && gearWorkspace.matrixTab && !gearWorkspace.deck, JSON.stringify(gearWorkspace.tabs));
   const streetCatalogData = await evaluate(`(() => {
     const items = SR_DATA.gearMisc || [];
     const groups = [...new Set(items.map(item => item.group).filter(Boolean))];
@@ -1636,8 +1636,8 @@ async function testFlow() {
   check('В каталоге уличного снаряжения больше сотни позиций с описаниями', streetCatalogData.count > 100 && streetCatalogData.withSummary === streetCatalogData.count && streetCatalogData.groups >= 8 && streetCatalogData.gloves && streetCatalogData.binocular && streetCatalogData.decks === 9, JSON.stringify({ count: streetCatalogData.count, groups: streetCatalogData.groups }));
   await click('.gear-tab[data-tab="street"]');
   await sleep(120);
-  const streetOnly = await evaluate(`(() => ({ active: document.querySelector('.gear-tab.is-active')?.dataset.tab, street: Boolean(document.getElementById('streetGearPanel')), weapon: Boolean([...document.querySelectorAll('#mainContent .item-card .item-title')].find(item => item.textContent.includes('Арес Лайт Фаер 75'))), deck: Boolean(document.getElementById('cyberdeckPanel')) }))()`);
-  check('Вкладка уличного снаряжения переключает содержимое окна', streetOnly.active === 'street' && streetOnly.street && !streetOnly.weapon && !streetOnly.deck, JSON.stringify(streetOnly));
+  const streetOnly = await evaluate(`(() => ({ active: document.querySelector('.gear-tab.is-active')?.dataset.tab, street: Boolean(document.getElementById('streetGearPanel')), matrix: Boolean(document.getElementById('matrixGearPanel')), weapon: Boolean([...document.querySelectorAll('#mainContent .item-card .item-title')].find(item => item.textContent.includes('Арес Лайт Фаер 75'))), deck: Boolean(document.getElementById('cyberdeckPanel')) }))()`);
+  check('Вкладка уличного снаряжения переключает содержимое окна и скрывает снаряжение нетраннера', streetOnly.active === 'street' && streetOnly.street && !streetOnly.matrix && !streetOnly.weapon && !streetOnly.deck, JSON.stringify(streetOnly));
   const gearTotalBefore = await evaluate(`(() => {
     const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость снаряжения');
     return Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10);
@@ -1775,9 +1775,9 @@ async function testFlow() {
   await waitFor("document.querySelector('.view-title')?.textContent === 'Матрица нетраннера'", 'matrix view');
   const deckCatalog = await evaluate(`(() => {
     const decks = SR_DATA.cyberdecks || [];
-    return { panel: Boolean(document.getElementById('cyberdeckPanel')), count: decks.length, descriptions: decks.filter(deck => (deck.summary || '').length > 30).length, cards: document.querySelectorAll('.cyberdeck-catalog-card').length, hasChars: [...new Set(decks.flatMap(deck => [deck.attack, deck.sleaze, deck.dataProcessing, deck.firewall, deck.programs]))].every(value => typeof value === 'number'), gearPanel: Boolean(document.getElementById('matrixGearPanel')) };
+    return { panel: Boolean(document.getElementById('cyberdeckPanel')), count: decks.length, descriptions: decks.filter(deck => (deck.summary || '').length > 30).length, cards: document.querySelectorAll('.cyberdeck-catalog-card').length, hasChars: [...new Set(decks.flatMap(deck => [deck.attack, deck.sleaze, deck.dataProcessing, deck.firewall, deck.programs]))].every(value => typeof value === 'number'), matrixGear: Boolean(document.getElementById('matrixGearPanel')), matrixGearSummary: [...document.querySelectorAll('#mainContent .summary-box')].some(item => item.querySelector('.micro')?.textContent.trim() === 'Снаряжение нетраннера') };
   })()`);
-  check('Для нетраннера есть отдельная вкладка с каталогом кибердек, характеристиками и снаряжением', deckCatalog.panel && deckCatalog.gearPanel && deckCatalog.count === 9 && deckCatalog.descriptions === 9 && deckCatalog.cards === 9 && deckCatalog.hasChars, JSON.stringify(deckCatalog));
+  check('Для нетраннера осталась отдельная вкладка с каталогом кибердек и характеристиками; снаряжения нетраннера там больше нет', deckCatalog.panel && !deckCatalog.matrixGear && !deckCatalog.matrixGearSummary && deckCatalog.count === 9 && deckCatalog.descriptions === 9 && deckCatalog.cards === 9 && deckCatalog.hasChars, JSON.stringify(deckCatalog));
   const deckAnchor = await evaluate(`(() => {
     const mainEl = document.getElementById('mainContent');
     const previous = mainEl.style.scrollBehavior;
@@ -1808,18 +1808,37 @@ async function testFlow() {
   })()`);
   check('Добавление кибердеки обновляет только её раздел: страница не мигает и не возвращается наверх', deckStability.sameView && deckStability.scrollTop > 100 && deckAnchor.buttonTop !== null && deckStability.buttonTop !== null && Math.abs(deckStability.buttonTop - deckAnchor.buttonTop) <= 4, JSON.stringify({ anchor: deckAnchor, after: deckStability }));
   await screenshot('31-cyberdeck.png');
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for matrix gear');
+  await click('.gear-tab[data-tab="matrix"]');
+  await waitFor("!!document.getElementById('matrixGearPanel')", 'matrix gear inside gear tab');
+  const gearMatrix = await evaluate(`(() => ({
+    activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '',
+    activeGearTab: document.querySelector('.gear-tab.is-active')?.dataset.tab || '',
+    tabLabel: document.querySelector('.gear-tab[data-tab="matrix"]')?.textContent.replace(/\s+/g, ' ').trim() || '',
+    panel: Boolean(document.getElementById('matrixGearPanel')),
+    heading: document.querySelector('#matrixGearPanel h2')?.textContent.replace(/\s+/g, ' ').trim() || '',
+    street: Boolean(document.getElementById('streetGearPanel')),
+    weapon: Boolean([...document.querySelectorAll('#mainContent .item-card .item-title')].find(item => item.textContent.includes('Арес Лайт Фаер 75'))),
+    deckCatalog: Boolean(document.querySelector('.cyberdeck-catalog-card')),
+    toggle: Boolean(document.querySelector('#matrixGearPanel [data-action="toggle-matrix-catalog"]')),
+  }))()`);
+  check('Снаряжение нетраннера перенесено в «Снаряжение» отдельной вкладкой, а не осталось в «Матрице»', gearMatrix.activeTab === 'gear' && gearMatrix.activeGearTab === 'matrix' && gearMatrix.tabLabel.startsWith('Снаряжение нетраннера') && gearMatrix.panel && gearMatrix.heading.startsWith('Снаряжение нетраннера') && !gearMatrix.street && !gearMatrix.weapon && !gearMatrix.deckCatalog && gearMatrix.toggle, JSON.stringify(gearMatrix));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await screenshot('89-gear-matrix.png');
   await evaluate("window.__matrixCatalogView = document.querySelector('.view')");
   await click('[data-action="toggle-matrix-catalog"]');
   await waitFor("!!document.getElementById('matrixResults')", 'matrix catalog opened');
   const matrixOpenInPlace = await evaluate(`({ sameView: document.querySelector('.view') === window.__matrixCatalogView, entering: !!document.querySelector('.view.is-entering') })`);
-  check('Каталог Матрицы раскрывается на месте, без перерисовки всей страницы', matrixOpenInPlace.sameView, JSON.stringify(matrixOpenInPlace));
+  check('Каталог снаряжения нетраннера раскрывается на месте, без перерисовки всей страницы', matrixOpenInPlace.sameView, JSON.stringify(matrixOpenInPlace));
   await setValue('#matrixSearch', 'Метка безопасности');
   await sleep(120);
   const matrixTag = await evaluate(`(() => {
     const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Метка безопасности');
     return row ? { present: true, summary: row.querySelector('p')?.textContent.trim() || '' } : { present: false };
   })()`);
-  check('Снаряжение нетраннера содержит метки безопасности с описанием', matrixTag.present && matrixTag.summary.length > 20, JSON.stringify(matrixTag));
+  check('Снаряжение нетраннера в «Снаряжении» содержит метки безопасности с описанием', matrixTag.present && matrixTag.summary.length > 20, JSON.stringify(matrixTag));
+  await sleep(300);
   const matrixAnchorBefore = await evaluate(`(() => {
     const mainEl = document.getElementById('mainContent');
     const previous = mainEl.style.scrollBehavior;
@@ -1843,12 +1862,12 @@ async function testFlow() {
     const matrixItems = (ch.inventory || []).filter(item => ['Электроника и связь', 'Комлинки', 'Метки и безопасность', 'Безопасность и связь', 'Взлом и инструменты', 'Документы и софт'].includes(item.group));
     return { rows: document.querySelectorAll('#matrixInventoryList .inventory-row').length, names: matrixItems.map(item => item.name) };
   })()`);
-  check('Метка безопасности попадает в инвентарь Матрицы, а не в уличное снаряжение', matrixInventory.rows === 1 && matrixInventory.names.includes('Метка безопасности'), JSON.stringify(matrixInventory));
+  check('Метка безопасности попадает в снаряжение нетраннера внутри «Снаряжения», а не в уличное', matrixInventory.rows === 1 && matrixInventory.names.includes('Метка безопасности'), JSON.stringify(matrixInventory));
   const matrixAnchorAfter = await evaluate(`(() => {
     const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Метка безопасности');
-    return { buttonTop: row?.querySelector('[data-action="add-inventory-item"]')?.getBoundingClientRect().top ?? null, sameView: document.querySelector('.view') === window.__matrixCatalogView, entering: !!document.querySelector('.view.is-entering'), scrollTop: document.getElementById('mainContent').scrollTop };
+    const mainEl = document.getElementById('mainContent'); return { buttonTop: row?.querySelector('[data-action="add-inventory-item"]')?.getBoundingClientRect().top ?? null, sameView: document.querySelector('.view') === window.__matrixCatalogView, entering: !!document.querySelector('.view.is-entering'), scrollTop: mainEl.scrollTop, maxScroll: mainEl.scrollHeight - mainEl.clientHeight };
   })()`);
-  check('Добавление метки Матрицы не перерисовывает страницу и не сдвигает нажатую карточку', matrixAnchorBefore.buttonTop !== null && matrixAnchorAfter.buttonTop !== null && Math.abs(matrixAnchorAfter.buttonTop - matrixAnchorBefore.buttonTop) <= 1 && matrixAnchorAfter.sameView, JSON.stringify({ ...matrixAnchorBefore, ...matrixAnchorAfter }));
+  check('Добавление метки Матрицы не перерисовывает страницу и прокручивает к нажатой карточке до предела (она остаётся в кадре)', matrixAnchorBefore.buttonTop !== null && matrixAnchorAfter.buttonTop !== null && matrixAnchorAfter.sameView && (Math.abs(matrixAnchorAfter.buttonTop - matrixAnchorBefore.buttonTop) <= 1 || (matrixAnchorAfter.scrollTop > 0 && matrixAnchorAfter.scrollTop >= matrixAnchorAfter.maxScroll - 1 && matrixAnchorAfter.buttonTop < 900)), JSON.stringify({ before: matrixAnchorBefore, after: matrixAnchorAfter }));
 
   // --- Knowledge/languages tab ---
   await reloadToDemo();
@@ -1934,6 +1953,61 @@ async function testFlow() {
     return { rating: entry?.rating, cost: entry?.cost };
   })()`);
   check('Добавленная аптечка получает выбранный рейтинг и пересчитывает цену', medkitAdded.rating === 4 && medkitAdded.cost === 1000, JSON.stringify(medkitAdded));
+
+  // --- Overview quick items: medkits, patches, respirator and tools ---
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.getElementById('overviewQuickItems')", 'overview quick items after medkit');
+  const medkitQuick = await evaluate(`(() => {
+    const panel = document.getElementById('overviewQuickItems');
+    const card = [...panel.querySelectorAll('.overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Аптечка');
+    return { panel: Boolean(panel), heading: panel?.querySelector('h2')?.textContent.replace(/\\s+/g, ' ').trim() || '', cards: panel?.querySelectorAll('.overview-quick-item').length || 0, action: card?.dataset.action || '', kind: card?.dataset.rollKind || '', pool: card?.dataset.rollPool || '', label: card?.dataset.rollLabel || '', detail: card?.dataset.rollDetail || '', note: card?.dataset.rollNote || '', displayed: card?.querySelector('.overview-quick-pool strong')?.textContent.trim() || '', aria: card?.getAttribute('aria-label') || '' };
+  })()`);
+  check('Аптечка вынесена на обзор как бросок: Логика 3 + Первая Помощь 0 + рейтинг 4 = 7к6', medkitQuick.panel && medkitQuick.heading.startsWith('Предметы под рукой') && medkitQuick.cards === 1 && medkitQuick.action === 'roll-pool' && medkitQuick.kind === 'item' && medkitQuick.pool === '7' && medkitQuick.label === 'Аптечка' && medkitQuick.detail === 'Логика 3 + Первая Помощь 0 + аптечка 4' && medkitQuick.note.includes('добавляет свой рейтинг к проверке Первой Помощи') && medkitQuick.displayed === '7к6' && medkitQuick.aria.includes('7к6'), JSON.stringify(medkitQuick));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#overviewQuickItems .overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Аптечка'); window.__origRandom = Math.random; Math.random = () => 0.9; card.click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from medkit');
+  const medkitQuickRoll = await readDiceContextModal();
+  check('Клик по аптечке сразу бросает 7 кубиков и показывает предметную проверку в броскомоде', medkitQuickRoll.context === 'Аптечка' && medkitQuickRoll.badge === 'Предмет' && medkitQuickRoll.contextKind === 'item' && medkitQuickRoll.pool === '7' && medkitQuickRoll.edge === false && medkitQuickRoll.dice.length === 7 && JSON.stringify(medkitQuickRoll.stats) === JSON.stringify(['7', '0', '7']) && medkitQuickRoll.detail === 'Логика 3 + Первая Помощь 0 + аптечка 4' && medkitQuickRoll.note.includes('рейтинг к проверке Первой Помощи'), JSON.stringify(medkitQuickRoll));
+  await screenshot('87-overview-quick-medkit.png');
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'medkit quick roll closed');
+
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const catalog = SR_DATA.gearMisc || [];
+    const specs = [['Пластырь-противоядие', 4], ['Респиратор', 4], ['Травмо-пластырь', null], ['Стим-пластырь', 4], ['Сканер жучков', 3], ['Копир ключ-карт', 2], ['Автоотмычка', 3]];
+    const existing = new Set((st.character.inventory || []).map(item => item.catalogId));
+    for (const [name, level] of specs) {
+      const item = catalog.find(row => row.name === name);
+      if (!item || existing.has(item.id)) continue;
+      const rated = Boolean(item.isRated);
+      const rating = rated ? level : null;
+      st.character.inventory.push({ uid: 'test-quick-' + item.id, catalogId: item.id, name: item.name, group: item.group || 'Прочее', qty: 1, cost: rated ? Number(item.costPerRating) * level : Number(item.cost || 0), costKnown: true, isRated: rated, rating, ratingMax: Number(item.ratingMax || 1), costPerRating: Number(item.costPerRating || 0), note: '', summary: item.summary || '', wireless: true });
+    }
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return st.character.inventory.length;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.getElementById('overviewQuickItems')", 'overview with quick item fixtures');
+  await sleep(140);
+  const quickItemsAll = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('#overviewQuickItems .overview-quick-item')];
+    const byName = {};
+    for (const card of cards) {
+      const name = card.querySelector('.overview-quick-main strong')?.textContent.trim() || '';
+      byName[name] = { action: card.dataset.action || '', kind: card.dataset.rollKind || '', pool: card.dataset.rollPool || '', detail: card.dataset.rollDetail || '', note: card.dataset.rollNote || '', passive: card.classList.contains('is-passive'), button: card.tagName };
+    }
+    return { count: cards.length, rollable: cards.filter(card => card.dataset.action === 'roll-pool').length, passive: cards.filter(card => card.classList.contains('is-passive')).length, names: cards.map(card => card.querySelector('.overview-quick-main strong')?.textContent.trim()), byName };
+  })()`);
+  check('На обзоре виден весь медицинский набор и активные инструменты с готовыми пулами, а пассивные предметы — без кнопки броска', quickItemsAll.count === 8 && quickItemsAll.rollable === 7 && quickItemsAll.passive === 1 && quickItemsAll.byName['Пластырь-противоядие'].kind === 'item' && quickItemsAll.byName['Пластырь-противоядие'].pool === '11' && quickItemsAll.byName['Пластырь-противоядие'].detail === 'Тело 3 + Сила Воли 4 + рейтинг 4' && quickItemsAll.byName['Респиратор'].pool === '11' && quickItemsAll.byName['Травмо-пластырь'].pool === '3' && quickItemsAll.byName['Травмо-пластырь'].detail === 'Тело 3' && quickItemsAll.byName['Стим-пластырь'].passive === true && quickItemsAll.byName['Стим-пластырь'].button === 'DIV' && quickItemsAll.byName['Сканер жучков'].pool === '3' && quickItemsAll.byName['Сканер жучков'].note.includes('Предел проверки — рейтинг сканера 3') && quickItemsAll.byName['Копир ключ-карт'].pool === '3' && quickItemsAll.byName['Автоотмычка'].pool === '5' && quickItemsAll.byName['Автоотмычка'].note.includes('добавляется к пределу'), JSON.stringify(quickItemsAll));
+  await evaluate("document.getElementById('overviewQuickItems')?.scrollIntoView({ block: 'start' })");
+  await sleep(160);
+  await screenshot('88-overview-quick-items.png');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#overviewQuickItems .overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Пластырь-противоядие'); window.__origRandom = Math.random; Math.random = () => 0.9; card.click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from antidote patch');
+  const antidoteQuickRoll = await readDiceContextModal();
+  check('Клик по пластырю-противоядию бросает сопротивление токсинам с рейтингом предмета', antidoteQuickRoll.context === 'Пластырь-противоядие' && antidoteQuickRoll.badge === 'Предмет' && antidoteQuickRoll.contextKind === 'item' && antidoteQuickRoll.pool === '11' && antidoteQuickRoll.dice.length === 11 && antidoteQuickRoll.stats[0] === '11' && antidoteQuickRoll.detail === 'Тело 3 + Сила Воли 4 + рейтинг 4' && antidoteQuickRoll.note.includes('сопротивления токсинам'), JSON.stringify(antidoteQuickRoll));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'antidote quick roll closed');
 
   // --- Magic path restrictions ---
   await reloadToDemo();

@@ -1208,7 +1208,7 @@
     if (typeof incomingUi.skillFilter === 'string') state.ui.skillFilter = incomingUi.skillFilter;
     if (typeof incomingUi.lifestyleQuery === 'string') state.ui.lifestyleQuery = incomingUi.lifestyleQuery;
     if (['all', 'Актив', 'Услуга', 'Внешние'].includes(incomingUi.lifestyleType)) state.ui.lifestyleType = incomingUi.lifestyleType;
-    if (['all', 'weapons', 'armor', 'street'].includes(incomingUi.gearTab)) state.ui.gearTab = incomingUi.gearTab;
+    if (['all', 'weapons', 'armor', 'street', 'matrix'].includes(incomingUi.gearTab)) state.ui.gearTab = incomingUi.gearTab;
     if (typeof incomingUi.streetQuery === 'string') state.ui.streetQuery = incomingUi.streetQuery;
     if (typeof incomingUi.streetGroup === 'string') state.ui.streetGroup = incomingUi.streetGroup;
     state.ui.streetCatalogOpen = Boolean(incomingUi.streetCatalogOpen);
@@ -2537,6 +2537,84 @@
     </button>`;
   }
 
+  function quickItemSkillData(skillName, character = state.character) {
+    const skill = (character.skills || []).find(row => norm(row.name) === norm(skillName));
+    const catalogSkill = (DATA.skills || []).find(row => norm(row.name) === norm(skillName));
+    const fallbackAttr = catalogSkill?.attribute || 'logic';
+    return skill
+      ? { attribute: skillAttributeValue(skill, character), rating: effectiveSkillRating(skill, character), attrLabel: attrLabelForSkill(skill) }
+      : { attribute: attrTotal(fallbackAttr, character), rating: 0, attrLabel: ATTR_LABELS[fallbackAttr] || '—' };
+  }
+
+  function inventoryQuickAction(entry, derived = getDerived()) {
+    if (!entry) return null;
+    const name = norm(entry.name);
+    const rating = Math.max(1, int(entry.rating, 1));
+    const wound = Math.max(0, num(derived.woundPenalty, 0));
+    const make = (detail, basePool, note) => ({
+      label: entry.name,
+      detail: `${detail}${wound ? ` − раны ${wound}` : ''}`,
+      pool: Math.max(0, basePool - wound),
+      note,
+    });
+    if (name === 'аптечка') {
+      const firstAid = quickItemSkillData('Первая Помощь');
+      return make(`${firstAid.attrLabel} ${fmt(firstAid.attribute)} + Первая Помощь ${fmt(firstAid.rating)} + аптечка ${fmt(rating)}`, firstAid.attribute + firstAid.rating + rating, 'Аптечка добавляет свой рейтинг к проверке Первой Помощи.');
+    }
+    if (name === 'пластырь-противоядие' || name === 'респиратор') {
+      const body = attrTotal('body');
+      const willpower = attrTotal('willpower');
+      return make(`Тело ${fmt(body)} + Сила Воли ${fmt(willpower)} + рейтинг ${fmt(rating)}`, body + willpower + rating, 'Предмет добавляет свой рейтинг к проверке сопротивления токсинам.');
+    }
+    if (name === 'травмо-пластырь') {
+      const body = attrTotal('body');
+      return make(`Тело ${fmt(body)}`, body, 'Проверка Тела вместо Первой Помощи для стабилизации умирающего.');
+    }
+    if (name === 'сканер жучков') {
+      const warfare = quickItemSkillData('Радиоэлектронная Война');
+      return make(`${warfare.attrLabel} ${fmt(warfare.attribute)} + Радиоэлектронная Война ${fmt(warfare.rating)}`, warfare.attribute + warfare.rating, `Предел проверки — рейтинг сканера ${fmt(rating)}.`);
+    }
+    if (name === 'копир ключ-карт') {
+      const hardware = quickItemSkillData('Железо');
+      return make(`${hardware.attrLabel} ${fmt(hardware.attribute)} + Железо ${fmt(hardware.rating)}`, hardware.attribute + hardware.rating, `Порог 2; рейтинг копира ${fmt(rating)} учитывается во встречной проверке.`);
+    }
+    if (name === 'автоотмычка') {
+      const locksmith = quickItemSkillData('Замочник');
+      return make(`${locksmith.attrLabel} ${fmt(locksmith.attribute)} + Замочник ${fmt(locksmith.rating)}`, locksmith.attribute + locksmith.rating, `Рейтинг автоотмычки ${fmt(rating)} добавляется к пределу при взломе механического замка.`);
+    }
+    return null;
+  }
+
+  function overviewQuickItemsHtml() {
+    const d = getDerived();
+    const quickItems = (state.character.inventory || [])
+      .map(entry => ({ entry, action: inventoryQuickAction(entry, d) }))
+      .filter(item => item.action || item.entry.group === 'Медицина и химия');
+    if (!quickItems.length) return '';
+    quickItems.sort((left, right) => Number(Boolean(right.action)) - Number(Boolean(left.action)));
+    const cards = quickItems.map(({ entry, action }) => {
+      const qty = Math.max(1, num(entry.qty, 1));
+      const meta = [entry.isRated ? `Рейтинг ${num(entry.rating, 1)}` : '', qty > 1 ? `×${fmt(qty)}` : ''].filter(Boolean).join(' · ');
+      if (action) {
+        return `<button class="overview-quick-item overview-quick-roll" type="button" ${overviewRollAttrs({ pool: action.pool, label: action.label, detail: action.detail, note: action.note, kind: 'item' })} aria-label="${esc(`Бросить «${entry.name}»: ${fmt(action.pool)}к6`)}" title="Бросить ${fmt(action.pool)}к6">
+          <span class="overview-quick-main"><strong>${esc(entry.name)}</strong><small>${esc(meta || entry.group || 'Предмет')}</small></span>
+          <span class="overview-quick-pool"><strong>${fmt(action.pool)}к6</strong><small>${esc(action.detail)}</small><span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+        </button>`;
+      }
+      return `<div class="overview-quick-item is-passive">
+        <span class="overview-quick-main"><strong>${esc(entry.name)}</strong><small>${esc(meta || entry.group || 'Предмет')}</small></span>
+        ${entry.summary ? `<span class="overview-quick-summary">${esc(entry.summary)}</span>` : ''}
+      </div>`;
+    }).join('');
+    return `<section class="panel mt-16 overview-quick-panel" id="overviewQuickItems">
+      <div class="panel-head">
+        <div><h2>Предметы под рукой <span class="badge">${quickItems.length}</span></h2><p>Аптечки, пластыри, респиратор и другие предметы, для которых есть проверка. Нажмите на карточку с кубиком — бросок откроется сразу; количество и заряд он не списывает.</p></div>
+        <button class="btn btn-sm" type="button" data-nav="gear">Снаряжение</button>
+      </div>
+      <div class="panel-body"><div class="overview-quick-grid">${cards}</div></div>
+    </section>`;
+  }
+
   // -----------------------------------------------------------------------
   // Overview
   // -----------------------------------------------------------------------
@@ -2758,6 +2836,7 @@
         </section>
       </div>
       ${overviewLoadoutHtml()}
+      ${overviewQuickItemsHtml()}
       ${overviewSkillsHtml(d)}`;
   }
 
@@ -4160,29 +4239,31 @@
     </div>`;
   }
 
+  function matrixGearPanelHtml(matrixEntries = inventoryMatrixList()) {
+    return `<section class="panel mt-16" id="matrixGearPanel">
+      <div class="panel-head">
+        <div><h2>Снаряжение нетраннера <span class="badge">${matrixEntries.length}</span></h2><p>Комлинки, RFID-метки, глушилки, тройники данных, отмычки, секвенсоры и софт. Каталог можно раскрыть и свернуть.</p></div>
+        <button class="btn ${state.ui.matrixCatalogOpen ? '' : 'btn-primary'}" type="button" data-action="toggle-matrix-catalog" aria-expanded="${state.ui.matrixCatalogOpen ? 'true' : 'false'}">${icon('plus')} ${state.ui.matrixCatalogOpen ? 'Скрыть каталог' : 'Добавить из каталога'}</button>
+      </div>
+      <div class="panel-body">
+        <div class="save-note" id="matrixInventorySummary" style="margin-bottom:9px">${esc(inventorySummaryHtml(matrixEntries))}</div>
+        <div class="inventory-list" id="matrixInventoryList">${inventoryListHtml(matrixEntries)}</div>
+        <div id="matrixCatalogHost">${matrixCatalogHtml()}</div>
+      </div>
+    </section>`;
+  }
+
   function renderMatrix() {
     const ch = state.character;
     const matrixEntries = inventoryMatrixList();
     const matrixCost = cyberdeckTotalCost(ch) + matrixEntries.reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
     return `
-      ${viewHead('Матрица', 'Матрица нетраннера', 'Кибердека, комлинки, метки, взлом и другое цифровое снаряжение — отдельно от обычного снаряжения. Беспроводные бонусы зависят от переключателя Онлайн/Офлайн на каждой позиции.')}
+      ${viewHead('Матрица', 'Матрица нетраннера', 'Кибердека нетраннера: модели, рейтинг устройства, Атака, Скрытность, Обработка данных, Фаервол и программы. Комлинки, метки и прочее снаряжение нетраннера перенесены в «Снаряжение» → «Снаряжение нетраннера». Беспроводные бонусы зависят от переключателя Онлайн/Офлайн на каждой позиции.')}
       <div class="summary-strip">
         ${summaryBox('Кибердеки', `${ch.cyberdecks.length} <small>${plural(ch.cyberdecks.length, ['дека', 'деки', 'дек'])}</small>`)}
-        ${summaryBox('Снаряжение нетраннера', `${matrixEntries.length} <small>${plural(matrixEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Стоимость Матрицы', `${fmtMoney(matrixCost)}`)}
       </div>
-      ${cyberdeckSectionHtml()}
-      <section class="panel mt-16" id="matrixGearPanel">
-        <div class="panel-head">
-          <div><h2>Снаряжение нетраннера <span class="badge">${matrixEntries.length}</span></h2><p>Комлинки, RFID-метки, глушилки, тройники данных, отмычки, секвенсоры и софт. Каталог можно раскрыть и свернуть.</p></div>
-          <button class="btn ${state.ui.matrixCatalogOpen ? '' : 'btn-primary'}" type="button" data-action="toggle-matrix-catalog" aria-expanded="${state.ui.matrixCatalogOpen ? 'true' : 'false'}">${icon('plus')} ${state.ui.matrixCatalogOpen ? 'Скрыть каталог' : 'Добавить из каталога'}</button>
-        </div>
-        <div class="panel-body">
-          <div class="save-note" id="matrixInventorySummary" style="margin-bottom:9px">${esc(inventorySummaryHtml(matrixEntries))}</div>
-          <div class="inventory-list" id="matrixInventoryList">${inventoryListHtml(matrixEntries)}</div>
-          <div id="matrixCatalogHost">${matrixCatalogHtml()}</div>
-        </div>
-      </section>`;
+      ${cyberdeckSectionHtml()}`;
   }
 
   function renderGear() {
@@ -4190,26 +4271,30 @@
     const d = getDerived();
     const gearSpent = ch.weapons.reduce((sum, e) => sum + weaponEffectiveUnitCost(e) * Math.max(1, num(e.qty, 1)), 0)
       + ch.armor.reduce((sum, e) => sum + armorEffectiveUnitCost(e) * Math.max(1, num(e.qty, 1)), 0)
-      + inventoryStreetList().reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
+      + inventoryTotalCost(ch);
     const weaponEmpty = emptyState('gear', 'Оружия пока нет', 'В каталоге Run & Gun — пистолеты, винтовки, клинки, экзотическое оружие и многое другое. Выберите подходящее и укажите количество.', `<button class="btn btn-sm" type="button" data-action="open-picker" data-kinds="weapon" data-picker-title="Добавить оружие">${icon('plus')} Выбрать оружие</button>`);
     const armorEmpty = emptyState('armor', 'Брони пока нет', 'Добавьте бронекуртку, костюм или бронепластины. Отмечайте надетое: в расчёт идёт только отмеченная броня.', `<button class="btn btn-sm" type="button" data-action="open-picker" data-kinds="armor" data-picker-title="Добавить броню">${icon('plus')} Выбрать броню</button>`);
-    const activeGearTab = ['all', 'weapons', 'armor', 'street'].includes(state.ui.gearTab) ? state.ui.gearTab : 'all';
+    const activeGearTab = ['all', 'weapons', 'armor', 'street', 'matrix'].includes(state.ui.gearTab) ? state.ui.gearTab : 'all';
     const showWeapons = activeGearTab === 'all' || activeGearTab === 'weapons';
     const showArmor = activeGearTab === 'all' || activeGearTab === 'armor';
     const showStreet = activeGearTab === 'all' || activeGearTab === 'street';
+    const showMatrix = activeGearTab === 'all' || activeGearTab === 'matrix';
     const streetEntries = inventoryStreetList();
+    const matrixEntries = inventoryMatrixList();
     const gearTabs = [
-      ['all', 'Всё', ch.weapons.length + ch.armor.length + streetEntries.length],
+      ['all', 'Всё', ch.weapons.length + ch.armor.length + streetEntries.length + matrixEntries.length],
       ['weapons', 'Оружие', ch.weapons.length],
       ['armor', 'Броня', ch.armor.length],
       ['street', 'Уличное снаряжение', streetEntries.length],
+      ['matrix', 'Снаряжение нетраннера', matrixEntries.length],
     ];
     return `
-      ${viewHead('Арсенал', 'Снаряжение', 'Оружие, броня и уличное снаряжение. Всё для нетраннера (кибердека, комлинки, взлом) вынесено в отдельную вкладку «Матрица». Броня складывается из отмеченных предметов; уличное снаряжение и модификации входят в стоимость.', pickerTrigger('Добавить оружие', 'weapon', 'Добавить оружие'))}
+      ${viewHead('Арсенал', 'Снаряжение', 'Оружие, броня, уличное снаряжение и снаряжение нетраннера. Кибердека осталась на вкладке «Матрица». Броня складывается из отмеченных предметов; снаряжение и модификации входят в стоимость.', pickerTrigger('Добавить оружие', 'weapon', 'Добавить оружие'))}
       <div class="summary-strip">
         ${summaryBox('Броня сейчас', `${fmt(d.armor)} <small>${d.armorFromItems ? `(${fmt(d.armorFromItems)} с вещей + ${fmt(d.adjustments.armor)} поправка)` : 'по поправкам'}</small>`)}
         ${summaryBox('Оружие', `${ch.weapons.length} <small>${plural(ch.weapons.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Уличное снаряжение', `${streetEntries.length} <small>${plural(streetEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
+        ${summaryBox('Снаряжение нетраннера', `${matrixEntries.length} <small>${plural(matrixEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Стоимость снаряжения', `${fmtMoney(gearSpent)}`)}
       </div>
       <div class="gear-tabs" role="tablist" aria-label="Разделы снаряжения">
@@ -4244,6 +4329,7 @@
           <div id="streetCatalogHost">${streetCatalogHtml()}</div>
         </div>
       </section>` : ''}
+      ${showMatrix ? matrixGearPanelHtml(matrixEntries) : ''}
       `;
   }
 
@@ -5483,8 +5569,7 @@
     state.character.inventory.push(entry);
     saveState();
     if (inventoryModalState) renderInventoryModal();
-    else if (state.ui.activeTab === 'gear') refreshStreetGearPanel(entry);
-    else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel(entry);
+    else if (['gear', 'matrix'].includes(state.ui.activeTab)) refreshGearInventoryPanels(entry);
     else renderView(false);
     if (anchor && anchor.isConnected && anchorTop !== null) {
       const delta = anchor.getBoundingClientRect().top - anchorTop;
@@ -5511,8 +5596,7 @@
     state.character.inventory.push(entry);
     saveState();
     if (inventoryModalState) renderInventoryModal();
-    else if (state.ui.activeTab === 'gear') refreshStreetGearPanel(entry);
-    else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel(entry);
+    else if (['gear', 'matrix'].includes(state.ui.activeTab)) refreshGearInventoryPanels(entry);
     else renderView(false);
     if (anchor && anchor.isConnected && anchorTop !== null) {
       const delta = anchor.getBoundingClientRect().top - anchorTop;
@@ -5524,7 +5608,7 @@
     const ch = state.character;
     return ch.weapons.reduce((sum, e) => sum + weaponEffectiveUnitCost(e) * Math.max(1, num(e.qty, 1)), 0)
       + ch.armor.reduce((sum, e) => sum + armorEffectiveUnitCost(e) * Math.max(1, num(e.qty, 1)), 0)
-      + inventoryStreetList().reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
+      + inventoryTotalCost(ch);
   }
 
   function updateGearSpentSummary() {
@@ -5542,20 +5626,31 @@
     main.style.scrollBehavior = previous;
   }
 
+  function updateGearTabCounts() {
+    const ch = state.character;
+    const counts = {
+      all: ch.weapons.length + ch.armor.length + inventoryStreetList().length + inventoryMatrixList().length,
+      street: inventoryStreetList().length,
+      matrix: inventoryMatrixList().length,
+    };
+    for (const [tab, count] of Object.entries(counts)) {
+      const host = document.querySelector(`.gear-tab[data-tab="${tab}"] span`);
+      if (host) host.textContent = fmt(count);
+    }
+  }
+
   function refreshStreetGearPanel(appendEntry = null) {
     const entries = inventoryStreetList();
     const summary = document.getElementById('streetInventorySummary');
     if (summary) summary.textContent = inventorySummaryHtml(entries);
     const list = document.getElementById('streetInventoryList');
     if (list) {
-      if (appendEntry && list.querySelector('.inventory-row')) list.insertAdjacentHTML('beforeend', inventoryRowHtml(appendEntry));
+      const canAppend = appendEntry && !MATRIX_GEAR_GROUPS.includes(appendEntry.group) && list.querySelector('.inventory-row');
+      if (canAppend) list.insertAdjacentHTML('beforeend', inventoryRowHtml(appendEntry));
       else list.innerHTML = inventoryListHtml(entries);
     }
     updateGearSpentSummary();
-    const streetTab = document.querySelector('.gear-tab[data-tab="street"] span');
-    if (streetTab) streetTab.textContent = fmt(entries.length);
-    const allTab = document.querySelector('.gear-tab[data-tab="all"] span');
-    if (allTab) allTab.textContent = fmt(state.character.weapons.length + state.character.armor.length + entries.length);
+    updateGearTabCounts();
     const box = [...document.querySelectorAll('#mainContent .summary-box')]
       .find(item => item.querySelector('.micro')?.textContent.trim() === 'Уличное снаряжение');
     const strong = box?.querySelector('strong');
@@ -5569,15 +5664,23 @@
     if (summary) summary.textContent = inventorySummaryHtml(entries);
     const list = document.getElementById('matrixInventoryList');
     if (list) {
-      if (appendEntry && list.querySelector('.inventory-row')) list.insertAdjacentHTML('beforeend', inventoryRowHtml(appendEntry));
+      const canAppend = appendEntry && MATRIX_GEAR_GROUPS.includes(appendEntry.group) && list.querySelector('.inventory-row');
+      if (canAppend) list.insertAdjacentHTML('beforeend', inventoryRowHtml(appendEntry));
       else list.innerHTML = inventoryListHtml(entries);
     }
+    updateGearSpentSummary();
+    updateGearTabCounts();
     const box = [...document.querySelectorAll('#mainContent .summary-box')]
       .find(item => item.querySelector('.micro')?.textContent.trim() === 'Снаряжение нетраннера');
     const strong = box?.querySelector('strong');
     if (strong) strong.innerHTML = `${entries.length} <small>${plural(entries.length, ['позиция', 'позиции', 'позиций'])}</small>`;
     updateMatrixCostSummary();
     updateChrome();
+  }
+
+  function refreshGearInventoryPanels(appendEntry = null) {
+    refreshStreetGearPanel(appendEntry);
+    refreshMatrixGearPanel(appendEntry);
   }
 
   function matrixCostValue() {
@@ -5593,7 +5696,7 @@
   }
 
   function setGearTab(tab) {
-    if (!['all', 'weapons', 'armor', 'street'].includes(tab)) return;
+    if (!['all', 'weapons', 'armor', 'street', 'matrix'].includes(tab)) return;
     state.ui.gearTab = tab;
     saveState();
     renderView(false);
@@ -5796,7 +5899,7 @@
   function diceContextHtml(s) {
     const c = s.context;
     if (!c) return '';
-    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива' };
+    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет' };
     return `<div class="dice-context" data-dice-context="${esc(c.kind || 'pool')}">
       <div class="dice-context-copy">
         <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : 'Бросок с обзора'}</span>
@@ -6426,8 +6529,8 @@
     if (view === 'skills') return ch.skills.length;
     if (view === 'knowledge') return ch.knowledge.length;
     if (view === 'qualities') return ch.qualities.length;
-    if (view === 'gear') return ch.weapons.length + ch.armor.length + inventoryStreetList().length;
-    if (view === 'matrix') return ch.cyberdecks.length + inventoryMatrixList().length;
+    if (view === 'gear') return ch.weapons.length + ch.armor.length + inventoryStreetList().length + inventoryMatrixList().length;
+    if (view === 'matrix') return ch.cyberdecks.length;
     if (view === 'augments') return ch.augments.length;
     if (view === 'magic') return ch.spells.length + ch.powers.length;
     if (view === 'vehicles') return ch.vehicles.length;
@@ -7454,8 +7557,7 @@
         state.character.inventory = (state.character.inventory || []).filter(item => item.uid !== actionElement.dataset.uid);
         saveState();
         if (inventoryModalState) renderInventoryModal();
-        else if (state.ui.activeTab === 'gear') refreshStreetGearPanel();
-        else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel();
+        else if (['gear', 'matrix'].includes(state.ui.activeTab)) refreshGearInventoryPanels();
         else renderView(false);
         break;
       case 'confirm-add-quality':
@@ -7799,8 +7901,7 @@
         } else if (field === 'note') entry.note = target.value;
         saveState();
         if (inventoryModalState) updateInventorySummary();
-        else if (state.ui.activeTab === 'gear') refreshStreetGearPanel();
-        else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel();
+        else if (['gear', 'matrix'].includes(state.ui.activeTab)) refreshGearInventoryPanels();
         else renderView(false);
       }
       return;
@@ -7812,8 +7913,7 @@
         entry.cost = num(entry.costPerRating, 0) * entry.rating;
         if (/^Цена за рейтинг \d+:/.test(entry.note || '')) entry.note = `Цена за рейтинг ${entry.rating}: ${fmtMoney(entry.cost)}`;
         saveState();
-        if (state.ui.activeTab === 'gear') refreshStreetGearPanel();
-        else if (state.ui.activeTab === 'matrix') refreshMatrixGearPanel();
+        if (['gear', 'matrix'].includes(state.ui.activeTab)) refreshGearInventoryPanels();
         else renderView(false);
       }
       return;

@@ -8097,3 +8097,99 @@ textarea::placeholder {
     appearance: none;
   }
 }
+
+/* Overview: quick item-use dice pools for medkits, patches and tools. */
+@media screen {
+  .overview-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .overview-quick-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 11px;
+    color: var(--text);
+    text-align: left;
+    background: rgba(var(--wash-rgb), 0.027);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+
+  .overview-quick-roll:hover {
+    background: rgba(var(--wash-rgb), 0.05);
+    border-color: var(--line-strong);
+  }
+
+  .overview-quick-roll:hover .overview-roll-mark {
+    color: var(--acid);
+  }
+
+  .overview-quick-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 3px 8px;
+    min-width: 0;
+  }
+
+  .overview-quick-main strong {
+    font-size: 13px;
+  }
+
+  .overview-quick-main small {
+    color: var(--dim);
+    font-size: 11px;
+  }
+
+  .overview-quick-pool {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+
+  .overview-quick-pool strong {
+    flex: none;
+    color: var(--acid);
+    font-family: var(--display);
+    font-size: 21px;
+    line-height: 1;
+  }
+
+  .overview-quick-pool small {
+    flex: 1 1 160px;
+    color: var(--dim);
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .overview-quick-pool .overview-roll-mark {
+    align-self: center;
+    margin-left: auto;
+  }
+
+  .overview-quick-summary {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+}
+
+@media screen and (max-width: 720px) {
+  .overview-quick-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media print {
+  .overview-quick-panel {
+    display: none !important;
+  }
+}
