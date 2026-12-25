@@ -7,6 +7,9 @@ tools/_browser/
 tools/_theme_browser/
 tools/_mobile_browser/
 tools/_tmp_*.log
+tools/_life_*
+tools/_chummer_*
+tools/_lifemodule_doc.md
 tools/__pycache__/
 android/build/
 android/.gradle/

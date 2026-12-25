@@ -695,7 +695,7 @@ async function testFlow() {
       navItems: document.querySelectorAll('#mainNav .nav-item').length,
     };
   })()`);
-  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню', creationMethods.count === 3 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.navItems === 14, JSON.stringify(creationMethods));
+  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.navItems === 14, JSON.stringify(creationMethods));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
   await screenshot('43-new-sheet-methods.png');
   await click('input[name="newCharacterMethod"][value="sum10"]');
@@ -815,6 +815,51 @@ async function testFlow() {
     return { className: budget?.className || '', remaining: budget?.dataset.pointbuyRemaining || '', warning: [...document.querySelectorAll('#mainContent .warning-box')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') };
   })()`);
   check('Перерасход 800 Кармы в Покупке за Очки подсвечивается и показывает сумму превышения', Number(pointBuyOver.remaining) < 0 && pointBuyOver.className.includes('is-over') && pointBuyOver.warning.includes('Бюджет покупки превышен'), JSON.stringify(pointBuyOver));
+
+  // --- Life Modules: first working slice, nationality + childhood ---
+  await click('.sidebar-actions [data-action="new-character"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'Life Modules new-sheet modal');
+  const lifeMethodOption = await evaluate("document.querySelector('input[name=\"newCharacterMethod\"][value=\"life\"]')?.closest('.creation-method-option')?.innerText || ''");
+  check('В окне нового листа есть четвёртый способ — Модули Жизни', lifeMethodOption.includes('Модули Жизни'), lifeMethodOption.slice(0, 160));
+  await click('input[name="newCharacterMethod"][value="life"]');
+  await click('[data-action="new-blank"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Модули Жизни'", 'Life Modules creation view');
+  const lifeStart = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
+  })()`);
+  check('Модули Жизни: чистый лист с 750 Кармы, 20 регионами и 7 детствами', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 20 && lifeStart.childhood === 7 && lifeStart.stages === 2 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
+  await click('.life-option[data-life-option="nat-ucas-main"]');
+  await sleep(180);
+  const lifeNationality = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    const skill = name => c.skills.find(entry => entry.name === name)?.rating ?? null;
+    const knowledge = name => c.knowledge.find(entry => entry.name === name);
+    return { selected: document.querySelector('.life-option.is-selected')?.dataset.lifeOption || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', logic: c.attributes.logic, etiquette: skill('Этикет'), computers: skill('Компьютеры'), english: knowledge('Английский'), spanish: knowledge('Испанский'), history: knowledge('История'), quality: c.qualities.find(entry => entry.name === 'ГРЕшник'), choose: document.querySelector('select[data-life-choice-id="secondaryLanguage"]')?.value || '', input: document.querySelector('input[data-life-choice-id="languageExtra"]')?.value || '' };
+  })()`);
+  check('Национальность СКАШ: 15 Кармы, атрибуты, навыки, качества и выборы применяются к листу', lifeNationality.selected === 'nat-ucas-main' && lifeNationality.spent === '15' && lifeNationality.remaining === '735' && lifeNationality.logic === 2 && lifeNationality.etiquette === 1 && lifeNationality.computers === 1 && lifeNationality.english?.rating === 6 && lifeNationality.english?.spec === 'Родной язык' && lifeNationality.spanish?.rating === 3 && lifeNationality.history?.rating === 1 && lifeNationality.quality?.polarity === 'negative' && lifeNationality.quality?.karma === 5 && lifeNationality.choose === 'Испанский' && lifeNationality.input === 'Испанский', JSON.stringify(lifeNationality));
+  await click('.life-option[data-life-option="arcology"]');
+  await sleep(180);
+  const lifeChildhood = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const budget = document.getElementById('lifeBudget');
+    const skill = name => c.skills.find(entry => entry.name === name)?.rating ?? null;
+    const group = c.skillGroups.find(entry => entry.name === 'Электроника');
+    return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age: (document.getElementById('lifeBudget')?.nextElementSibling?.textContent || ''), logic: c.attributes.logic, charisma: c.attributes.charisma, etiquette: skill('Этикет'), perception: skill('Проницательность'), group: group?.rating ?? null, corp: c.knowledge.find(entry => entry.name === 'Корпорация' && entry.category === 'Академическое')?.rating ?? null, qualities: c.qualities.map(entry => entry.name), selected: document.querySelector('.life-option.is-selected')?.dataset.lifeOption || '' };
+  })()`);
+  check('Детство «Жизнь в аркологии» добавляет 40 Кармы, атрибуты, группу и корпоративный ГРЕх', lifeChildhood.spent === '55' && lifeChildhood.remaining === '695' && lifeChildhood.logic === 3 && lifeChildhood.charisma === 2 && lifeChildhood.etiquette === 3 && lifeChildhood.perception === 1 && lifeChildhood.group === 2 && lifeChildhood.corp === 3 && lifeChildhood.qualities.includes('ГРЕшник') && lifeChildhood.qualities.includes('Ограниченный корпоративный ГРЕх'), JSON.stringify(lifeChildhood));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove()); document.getElementById('lifeBudget')?.scrollIntoView({ block: 'start' })");
+  await sleep(160);
+  await screenshot('58-life-modules.png');
+  await evaluate("document.querySelector('.life-current')?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('59-life-modules-choices.png');
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Life Modules character counters');
+  const lifeCounters = await evaluate(`(() => ({ heading: [...document.querySelectorAll('#mainContent h2')].map(node => node.textContent.trim()).find(text => text.includes('Модули Жизни')) || '', cards: document.querySelectorAll('#characterCounters [data-life-counter]').length, badge: document.getElementById('characterBudgetBadge')?.textContent.trim() || '', note: document.getElementById('characterCounters')?.textContent || '' }))()`);
+  check('На вкладке «Персонаж» видны собственные счётчики Модулей Жизни и остаток 695 Кармы', lifeCounters.cards === 2 && lifeCounters.badge.includes('695') && lifeCounters.heading.includes('Модули Жизни'), JSON.stringify(lifeCounters));
 
   // --- Qualities: positive-only picker, effect descriptions, fixed costs and levels ---
   await reloadToDemo();

@@ -57,6 +57,7 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "app.js") -Destination (Join-Path
 $legacyDataDir = Join-Path $assetsDir "data"
 if (Test-Path -LiteralPath $legacyDataDir) { Remove-Item -LiteralPath $legacyDataDir -Recurse -Force }
 Copy-Item -LiteralPath (Join-Path $projectRoot "data\catalog.js") -Destination (Join-Path $assetsDir "catalog.js") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "data\life-modules.js") -Destination (Join-Path $assetsDir "life-modules.js") -Force
 
 if (Test-Path -LiteralPath $buildDir) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $buildDir, (Join-Path $buildDir "classes"), (Join-Path $buildDir "dex"), (Join-Path $buildDir "gen") | Out-Null

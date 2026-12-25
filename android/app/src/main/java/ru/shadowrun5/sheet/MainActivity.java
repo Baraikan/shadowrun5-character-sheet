@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
                 if (!path.startsWith("/")) path = "/" + path;
                 String assetPath = path.substring(1);
                 if ("data/catalog.js".equals(assetPath)) assetPath = "catalog.js";
+                if ("data/life-modules.js".equals(assetPath)) assetPath = "life-modules.js";
                 if (assetPath.contains("..")) return notFound();
                 try {
                     InputStream stream = getAssets().open(assetPath);
