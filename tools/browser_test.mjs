@@ -372,6 +372,34 @@ async function testFlow() {
   await sleep(160);
   await screenshot('99-overview-bonuses.png');
   await evaluate('window.scrollTo(0, 0)');
+  const bonusCollapseBefore = await evaluate(`(() => {
+    const panel = document.getElementById('overviewBonuses');
+    return { tag: panel?.tagName || '', open: panel?.open ?? null, panelHeight: Math.round(panel?.getBoundingClientRect().height || 0), bodyHeight: Math.round(panel?.querySelector('.panel-body')?.getBoundingClientRect().height || 0), summaryTag: panel?.querySelector(':scope > summary')?.tagName || '', toggleOpen: getComputedStyle(panel?.querySelector('.bonus-toggle-open') || panel).display, toggleClosed: getComputedStyle(panel?.querySelector('.bonus-toggle-closed') || panel).display };
+  })()`);
+  await evaluate("document.querySelector('#overviewBonuses > summary')?.click()");
+  await sleep(120);
+  const bonusCollapsed = await evaluate(`(() => {
+    const panel = document.getElementById('overviewBonuses');
+    return { open: panel?.open ?? null, panelHeight: Math.round(panel?.getBoundingClientRect().height || 0), stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesOpen, toggleOpen: getComputedStyle(panel?.querySelector('.bonus-toggle-open') || panel).display, toggleClosed: getComputedStyle(panel?.querySelector('.bonus-toggle-closed') || panel).display };
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('.hero h1')", 'collapsed bonuses persisted');
+  const bonusAfterReload = await evaluate(`(() => {
+    const panel = document.getElementById('overviewBonuses');
+    return { open: panel?.open ?? null, panelHeight: Math.round(panel?.getBoundingClientRect().height || 0), stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesOpen, rows: panel?.querySelectorAll('.bonus-row').length || 0 };
+  })()`);
+  check('Блок «Бонусы и источники» сворачивается кликом по заголовку, скрывает строки и остаётся свёрнутым после перезагрузки', bonusCollapseBefore.tag === 'DETAILS' && bonusCollapseBefore.summaryTag === 'SUMMARY' && bonusCollapseBefore.open === true && bonusCollapseBefore.bodyHeight > 0 && bonusCollapseBefore.panelHeight > bonusCollapseBefore.bodyHeight && bonusCollapseBefore.toggleOpen !== 'none' && bonusCollapseBefore.toggleClosed === 'none' && bonusCollapsed.open === false && bonusCollapsed.panelHeight < bonusCollapseBefore.panelHeight - 40 && bonusCollapsed.stored === false && bonusCollapsed.toggleOpen === 'none' && bonusCollapsed.toggleClosed !== 'none' && bonusAfterReload.open === false && bonusAfterReload.panelHeight === bonusCollapsed.panelHeight && bonusAfterReload.stored === false && bonusAfterReload.rows === 2, JSON.stringify({ bonusCollapseBefore, bonusCollapsed, bonusAfterReload }));
+  await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
+  await sleep(120);
+  await screenshot('101-overview-bonuses-collapsed.png');
+  await evaluate("document.querySelector('#overviewBonuses > summary')?.click()");
+  await sleep(120);
+  const bonusReopened = await evaluate(`(() => {
+    const panel = document.getElementById('overviewBonuses');
+    return { open: panel?.open ?? null, panelHeight: Math.round(panel?.getBoundingClientRect().height || 0), stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesOpen };
+  })()`);
+  check('Повторный клик раскрывает блок обратно и сохраняет раскрытое состояние', bonusReopened.open === true && bonusReopened.panelHeight > bonusCollapsed.panelHeight + 40 && bonusReopened.stored === true, JSON.stringify(bonusReopened));
+  await evaluate('window.scrollTo(0, 0)');
 
   // --- Dice roller ---
   check('В левой панели есть кнопка броска кубиков', await evaluate("Boolean(document.querySelector('.sidebar-dice [data-action=\"open-dice\"]'))"));

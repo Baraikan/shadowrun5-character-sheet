@@ -2627,7 +2627,7 @@
       matrixQuery: '', matrixGroup: 'all', matrixCatalogOpen: false,
       dicePool: 6, diceEdge: false,
       library: { tab: 'all', query: '', book: 'all', group: 'all', visible: 24 },
-      gmCategory: 'all', gmQuery: '',
+      gmCategory: 'all', gmQuery: '', overviewBonusesOpen: true,
     };
   }
 
@@ -2661,6 +2661,7 @@
     if (incomingUi.dicePool !== undefined) state.ui.dicePool = clamp(int(incomingUi.dicePool, 6), 1, 100);
     state.ui.diceEdge = Boolean(incomingUi.diceEdge);
     state.ui.sidebarCollapsed = Boolean(incomingUi.sidebarCollapsed);
+    if (incomingUi.overviewBonusesOpen !== undefined) state.ui.overviewBonusesOpen = Boolean(incomingUi.overviewBonusesOpen);
     if (incomingUi.library && typeof incomingUi.library === 'object') {
       state.ui.library = { ...state.ui.library, ...incomingUi.library };
       if (!LIB_TABS.some(tab => tab.id === state.ui.library.tab)) state.ui.library.tab = 'all';
@@ -4399,16 +4400,17 @@
         <div class="bonus-source"><span class="bonus-source-name">${esc(effect.sourceName)}</span><small>${esc(effect.sourceDetail)}</small></div>
       </div>`).join('')}</div>
     </div>`).join('');
-    return `<section class="panel mt-16 overview-bonuses-panel" id="overviewBonuses">
-      <div class="panel-head">
+    return `<details class="panel mt-16 overview-bonuses-panel" id="overviewBonuses"${state.ui.overviewBonusesOpen === false ? '' : ' open'}>
+      <summary class="panel-head bonus-summary">
         <div><h2>Бонусы и источники <span class="badge">${auto.length + manual.length}</span></h2><p>Автоматически применённые бонусы имплантов и сил адепта: видно, что именно и откуда даёт. Значения уже включены в атрибуты, защиту, пределы и пулы. Ручные поправки показаны отдельно и складываются с автоматическими.</p></div>
-        <button class="btn btn-sm" type="button" data-nav="character">Персонаж</button>
-      </div>
+        <span class="bonus-toggle" aria-hidden="true"><span class="bonus-toggle-open">Свернуть</span><span class="bonus-toggle-closed">Развернуть</span></span>
+      </summary>
       <div class="panel-body">
         ${overlaps.length ? `<div class="bonus-warning">${icon('info')}<div><strong>Проверьте ручные поправки.</strong> Автобонусы уже учтены; если вы вписывали те же бонусы вручную, возможен двойной счёт. Совпадения: ${esc(overlapText)}.</div></div>` : ''}
         <div class="bonus-groups">${groupsHtml}</div>
+        <div class="bonus-panel-actions"><button class="btn btn-sm" type="button" data-nav="character">Персонаж</button></div>
       </div>
-    </section>`;
+    </details>`;
   }
 
   function overviewSpellsHtml(d = getDerived()) {
@@ -10367,10 +10369,19 @@
     reader.readAsText(file, 'utf-8');
   }
 
+  function handleDetailsToggle(event) {
+    const details = event.target;
+    if (!(details instanceof HTMLDetailsElement) || details.id !== 'overviewBonuses') return;
+    if (state.ui.overviewBonusesOpen === details.open) return;
+    state.ui.overviewBonusesOpen = details.open;
+    saveState();
+  }
+
   function init() {
     document.addEventListener('click', handleClick);
     document.addEventListener('input', handleInput);
     document.addEventListener('change', handleChange);
+    document.addEventListener('toggle', handleDetailsToggle, true);
     document.addEventListener('mouseover', handleMetatypeHover);
     document.addEventListener('focusin', handleMetatypeHover);
     document.getElementById('menuToggle')?.addEventListener('click', toggleMobileNav);

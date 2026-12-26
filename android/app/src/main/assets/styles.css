@@ -9391,3 +9391,78 @@ textarea::placeholder {
     text-align: left;
   }
 }
+
+/* Collapsible «Бонусы и источники» panel on the overview. */
+@media screen {
+  .overview-bonuses-panel > summary.bonus-summary {
+    align-items: flex-start;
+    padding-bottom: 19px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+
+  .overview-bonuses-panel > summary.bonus-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .overview-bonuses-panel > summary.bonus-summary:hover {
+    background: rgba(var(--wash-rgb), 0.026);
+  }
+
+  .overview-bonuses-panel[open] > summary.bonus-summary {
+    padding-bottom: 0;
+  }
+
+  .bonus-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .bonus-toggle::after {
+    width: 6px;
+    height: 6px;
+    margin-top: -3px;
+    border-right: 1.5px solid var(--acid);
+    border-bottom: 1.5px solid var(--acid);
+    content: "";
+    transform: rotate(-45deg);
+    transition: transform 120ms ease;
+  }
+
+  .overview-bonuses-panel[open] .bonus-toggle::after {
+    margin-top: 3px;
+    transform: rotate(45deg);
+  }
+
+  .bonus-toggle-closed {
+    display: none;
+  }
+
+  .overview-bonuses-panel:not([open]) .bonus-toggle-open {
+    display: none;
+  }
+
+  .overview-bonuses-panel:not([open]) .bonus-toggle-closed {
+    display: inline;
+  }
+
+  .bonus-panel-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 10px;
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .bonus-toggle {
+    margin-left: auto;
+  }
+}
