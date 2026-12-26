@@ -27,6 +27,7 @@ namespace ShadowrunSheetLauncher
         private static string activeStorageDir = "";
         private static volatile string stagedUpdatePath = "";
         private static volatile string stagedUpdateVersion = "";
+        private static Mutex singleInstanceMutex;
 
         private static void Log(string message)
         {
@@ -42,6 +43,14 @@ namespace ShadowrunSheetLauncher
             {
                 Application.EnableVisualStyles();
                 if (args.Length >= 3 && args[0] == "--apply-update") return ApplyUpdate(args[1], args[2]);
+                bool createdNew;
+                singleInstanceMutex = new Mutex(true, "Local\\ShadowrunSheet5Launcher", out createdNew);
+                if (!createdNew)
+                {
+                    singleInstanceMutex = null;
+                    ShowError("Программа уже запущена или порт " + Port + " занят другим приложением.");
+                    return 1;
+                }
                 Log("main start");
 
                 string browser = FindBrowser();
@@ -73,7 +82,26 @@ namespace ShadowrunSheetLauncher
                 LoadAssets();
 
                 listener = new TcpListener(IPAddress.Loopback, Port);
-                listener.Start();
+                // После самообновления старые HTTP-соединения ещё могут быть в TIME_WAIT.
+                // Единственный экземпляр защищён именованным мьютексом, поэтому можно
+                // безопасно переиспользовать локальный порт для нового запуска.
+                listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                SocketException lastBindError = null;
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    try
+                    {
+                        listener.Start();
+                        lastBindError = null;
+                        break;
+                    }
+                    catch (SocketException error)
+                    {
+                        lastBindError = error;
+                        Thread.Sleep(250);
+                    }
+                }
+                if (lastBindError != null) throw lastBindError;
                 Log("listener started");
                 Thread serverThread = new Thread(ServerLoop);
                 serverThread.IsBackground = true;
@@ -151,6 +179,12 @@ namespace ShadowrunSheetLauncher
                 if (listener != null)
                 {
                     try { listener.Stop(); } catch { }
+                }
+                if (singleInstanceMutex != null)
+                {
+                    try { singleInstanceMutex.ReleaseMutex(); } catch { }
+                    try { singleInstanceMutex.Dispose(); } catch { }
+                    singleInstanceMutex = null;
                 }
             }
         }
