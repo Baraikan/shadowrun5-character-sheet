@@ -507,6 +507,85 @@ async function testFlow() {
   await click('.dice-modal .modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context pure attribute roll closed');
 
+  const overviewSpellCards = await evaluate(`(() => {
+    const items = [...document.querySelectorAll('.overview-spells-panel .overview-spell-item')];
+    const byName = Object.fromEntries(items.map(item => {
+      const name = item.querySelector('.overview-spell-main strong')?.textContent.trim() || '';
+      return [name, {
+        uid: item.dataset.uid || '', action: item.dataset.action || '', pool: item.querySelector('.overview-spell-pool strong')?.textContent.trim() || '',
+        formula: item.querySelector('.overview-spell-formula')?.textContent.trim() || '', disabled: item.disabled, aria: item.getAttribute('aria-label') || '',
+      }];
+    }));
+    return { count: items.length, byName };
+  })()`);
+  check('На обзоре появилась панель заклинаний с пулами по формуле, включая специализацию «Иллюзии»', overviewAttributeRolls.help.includes('заклинание') && overviewSpellCards.count === 4 && Object.values(overviewSpellCards.byName).every(card => card.action === 'cast-spell' && !card.disabled && card.aria.includes('к6')) && overviewSpellCards.byName['Невидимость']?.pool === '12' && overviewSpellCards.byName['Маска']?.pool === '12' && overviewSpellCards.byName['Исцеление']?.pool === '10' && overviewSpellCards.byName['Свет']?.pool === '10' && overviewSpellCards.byName['Невидимость']?.formula.includes('специализация «Иллюзии» 2') && overviewSpellCards.byName['Невидимость']?.formula.includes('[Мощь]') && !overviewSpellCards.byName['Свет']?.formula.includes('специализация'), JSON.stringify(overviewSpellCards));
+  const readSpellCastUi = async () => evaluate(`(() => {
+    const factText = name => document.querySelector('#modalRoot [data-spell-fact="' + name + '"]')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    const outcome = document.getElementById('spellCastOutcome');
+    const select = document.getElementById('castSpellSelect');
+    const force = document.getElementById('castForce');
+    return {
+      title: document.getElementById('diceModalTitle')?.textContent.trim() || '',
+      options: select ? [...select.options].map(option => option.textContent.trim()) : [],
+      selected: select?.selectedOptions?.[0]?.textContent.trim() || '',
+      force: force?.value || '', maxForce: force?.max || '',
+      limit: factText('limit'), range: factText('range'), area: factText('area'), duration: factText('duration'), drain: factText('drain'), damage: factText('damage'),
+      warning: document.querySelector('.spell-cast-warning')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      placeholder: document.querySelector('#diceResults .save-note')?.textContent.trim() || '',
+      outcome: outcome ? {
+        hitsBefore: outcome.querySelector('.spell-outcome-stat:nth-child(1) strong')?.textContent.trim() || '',
+        hitsAfter: outcome.querySelector('[data-spell-result="hits"] strong')?.textContent.trim() || '',
+        drain: outcome.querySelector('[data-spell-result="drain"] strong')?.textContent.trim() || '',
+        drainNote: outcome.querySelector('[data-spell-result="drain"] small')?.textContent.trim() || '',
+        tags: [...outcome.querySelectorAll('.spell-outcome-tags .badge')].map(node => node.textContent.trim()),
+        notes: [...outcome.querySelectorAll('.spell-outcome-note')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()),
+      } : null,
+    };
+  })()`);
+  await evaluate(`(() => { const item = [...document.querySelectorAll('.overview-spell-item')].find(node => node.querySelector('.overview-spell-main strong')?.textContent.trim() === 'Свет'); item.click(); })()`);
+  await waitFor("!!document.getElementById('castForce') && !!document.getElementById('castSpellSelect')", 'spell casting modal');
+  const spellContext = await readDiceContextModal();
+  const spellSetup = await readSpellCastUi();
+  check('Клик по заклинанию открывает выбор заклинания и Мощи, а до броска показывает область, длительность и Истощение', spellSetup.title === 'Бросок заклинания' && spellContext.micro === 'Бросок заклинания' && spellContext.context === 'Свет' && spellContext.badge === 'Заклинание' && spellContext.contextKind === 'spell' && spellContext.pool === '10' && spellContext.edge === false && spellContext.dice.length === 0 && spellContext.detail === 'Магия 5 + Чародейство 5 [Мощь]' && spellSetup.options.length === 4 && spellSetup.selected === 'Свет' && spellSetup.force === '5' && spellSetup.maxForce === '10' && spellSetup.limit === 'Предел Мощь 5' && spellSetup.range.includes('Линия прямой видимости, площадное') && spellSetup.area.includes('Сфера радиусом 5 м') && spellSetup.duration.includes('Поддерживаемая') && spellSetup.duration.includes('Каждое поддерживаемое заклинание') && spellSetup.drain.includes('2') && spellSetup.drain.includes('Мощь − 4, минимум 2') && spellSetup.warning === '' && !spellSetup.outcome && spellSetup.placeholder.includes('Пока не брошено'), JSON.stringify({ spellContext, spellSetup }));
+  await setValue('#castForce', '10', 'input');
+  await sleep(70);
+  const spellMaxForce = await readSpellCastUi();
+  check('Изменение Мощи пересчитывает радиус области, Истощение и предупреждение о физическом перерасходе', spellMaxForce.force === '10' && spellMaxForce.limit === 'Предел Мощь 10' && spellMaxForce.area.includes('Сфера радиусом 10 м') && spellMaxForce.drain.includes('6') && spellMaxForce.warning.includes('Мощь выше Магии') && spellMaxForce.warning.includes('останется больше 5 успехов') && !spellMaxForce.outcome, JSON.stringify(spellMaxForce));
+  const castOptionValue = async name => evaluate(`([...document.querySelectorAll('#castSpellSelect option')].find(option => option.textContent.trim() === ${JSON.stringify(name)})?.value || '')`);
+  await setValue('#castSpellSelect', await castOptionValue('Исцеление'), 'change');
+  await sleep(70);
+  const healContext = await readDiceContextModal();
+  const healSpell = await readSpellCastUi();
+  check('Выбор «Исцеления» меняет формулу и показывает стабильную длительность, касание и отсутствие области', healContext.context === 'Исцеление' && healContext.pool === '10' && healContext.detail === 'Магия 5 + Чародейство 5 [Мощь]' && healSpell.selected === 'Исцеление' && healSpell.force === '10' && healSpell.range.includes('Касание') && !healSpell.range.includes('площадное') && healSpell.area === '' && healSpell.duration.includes('Стабильная') && healSpell.duration.includes('Удерживайте 10 боевых ходов') && healSpell.drain.includes('6'), JSON.stringify({ healContext, healSpell }));
+  await setValue('#castSpellSelect', await castOptionValue('Невидимость'), 'change');
+  await sleep(70);
+  const invisContext = await readDiceContextModal();
+  const invisSpell = await readSpellCastUi();
+  check('Выбор «Невидимости» добавляет специализацию «Иллюзии» (+2) и меняет длительность и Истощение', invisContext.context === 'Невидимость' && invisContext.pool === '12' && invisContext.detail === 'Магия 5 + Чародейство 5 + специализация «Иллюзии» 2 [Мощь]' && invisSpell.range.includes('Линия прямой видимости') && invisSpell.area === '' && invisSpell.duration.includes('Поддерживаемая') && invisSpell.drain.includes('8') && invisSpell.limit === 'Предел Мощь 10', JSON.stringify({ invisContext, invisSpell }));
+  await setValue('#castSpellSelect', overviewSpellCards.byName['Свет'].uid, 'change');
+  await sleep(70);
+  await evaluate(`(() => { window.__origRandom = Math.random; Math.random = () => 0.9; document.querySelector('.dice-modal [data-action="roll-dice"]').click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('spellCastOutcome')", 'spell outcome after overcast roll');
+  const overcastRollContext = await readDiceContextModal();
+  const overcastRoll = await readSpellCastUi();
+  check('Бросок заклинания выводит учтённые успехи, физическое Истощение, радиус области и длительность', overcastRollContext.stats[0] === '10' && overcastRollContext.dice.length === 10 && overcastRoll.outcome?.hitsBefore === '10' && overcastRoll.outcome?.hitsAfter === '10' && overcastRoll.outcome?.drain === '6' && overcastRoll.outcome?.drainNote.includes('физический') && overcastRoll.outcome?.tags.includes('Область: радиус 10 м') && overcastRoll.outcome?.tags.includes('Поддерживаемая') && overcastRoll.outcome?.notes.some(note => note.includes('Предел Мощи уже применён')), JSON.stringify({ overcastRollContext, overcastRoll }));
+  await evaluate("document.getElementById('spellCastOutcome')?.scrollIntoView({ block: 'end' })");
+  await sleep(120);
+  await screenshot('95-overview-spell-cast.png');
+  await setValue('#castForce', '5', 'input');
+  await sleep(70);
+  const loweredForce = await readSpellCastUi();
+  check('Смена Мощи после броска сбрасывает старый результат и пересчитывает область и Истощение', !loweredForce.outcome && loweredForce.placeholder.includes('Пока не брошено') && loweredForce.force === '5' && loweredForce.area.includes('Сфера радиусом 5 м') && loweredForce.drain.includes('2') && loweredForce.warning === '', JSON.stringify(loweredForce));
+  await evaluate(`(() => { window.__origRandom = Math.random; Math.random = () => 0.9; document.querySelector('.dice-modal [data-action="roll-dice"]').click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('spellCastOutcome')", 'spell outcome after limited roll');
+  const limitedRoll = await readSpellCastUi();
+  check('Предел Мощи ограничивает учтённые успехи, а Истощение при непревышении Магии становится оглушающим', limitedRoll.outcome?.hitsBefore === '10' && limitedRoll.outcome?.hitsAfter === '5' && limitedRoll.outcome?.drain === '2' && limitedRoll.outcome?.drainNote.includes('оглушающий') && limitedRoll.outcome?.tags.includes('Область: радиус 5 м') && limitedRoll.outcome?.tags.includes('Поддерживаемая'), JSON.stringify(limitedRoll));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'spell casting modal closed');
+  await evaluate("document.querySelector('.overview-spells-panel')?.scrollIntoView({ block: 'start' })");
+  await sleep(120);
+  await screenshot('96-overview-spells-panel.png');
+
   await evaluate("([...document.querySelectorAll('.stat-tile-roll')].find(tile => tile.querySelector('.stat-label')?.textContent.trim() === 'Уклонение')).click()");
   await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from dodge');
   const dodgeRollModal = await readDiceContextModal();

@@ -2967,6 +2967,80 @@
     return item?.summary || '';
   }
 
+  function spellSpecializationMatches(spec, group) {
+    const normalizedSpec = norm(spec || '');
+    const normalizedGroup = norm(group || '');
+    if (!normalizedSpec || !normalizedGroup) return false;
+    return normalizedSpec === normalizedGroup || normalizedSpec.includes(normalizedGroup) || normalizedGroup.includes(normalizedSpec);
+  }
+
+  function spellCastingInfo(spell, derived = getDerived()) {
+    const ch = state.character;
+    const magic = num(derived.effectiveMagic);
+    const skill = (ch.skills || []).find(entry => norm(entry.name) === norm('Чародейство'));
+    const rating = skill ? effectiveSkillRating(skill) : 0;
+    const spec = skill ? String(skill.spec || '').trim() : '';
+    const specMatch = Boolean(spec && spell && spellSpecializationMatches(spec, spell.group));
+    const wound = num(derived.woundPenalty, 0);
+    const pool = Math.max(0, magic + rating + (specMatch ? 2 : 0) - wound);
+    const formula = [`Магия ${fmt(magic)}`, `Чародейство ${fmt(rating)}`];
+    if (specMatch) formula.push(`специализация «${spec}» 2`);
+    const detail = `${formula.join(' + ')}${wound ? ` − раны ${wound}` : ''} [Мощь]`;
+    return { magic, rating, spec, specMatch, wound, pool, detail, hasSkill: Boolean(skill) };
+  }
+
+  function spellCastingNote(info) {
+    if (!info.hasSkill) return 'Навык «Чародейство» не найден — в пул входит только Магия.';
+    if (info.specMatch) return `Специализация «${info.spec}» (+2) применена к этой категории.`;
+    if (info.spec) return `Специализация «${info.spec}» к этой категории не применяется.`;
+    return '';
+  }
+
+  function spellDrainInfo(spell) {
+    const raw = String(spell?.drain || '').replace(/\s+/g, '').replace(/[–−]/g, '-');
+    const match = /^[МM]([+-]\d+)?$/u.exec(raw);
+    if (!match) return null;
+    const delta = Number(match[1] || 0);
+    return {
+      delta,
+      label: `Мощь${delta > 0 ? ` + ${delta}` : delta < 0 ? ` − ${Math.abs(delta)}` : ''}`,
+      value(force) { return Math.max(2, int(force, 0) + delta); },
+    };
+  }
+
+  function spellRangeInfo(spell) {
+    const raw = String(spell?.range || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return { area: false, label: 'не указана' };
+    const compact = raw.replace(/\s+/g, '');
+    if (/\(\s*П\s*\)?/u.test(compact)) {
+      const base = compact.replace(/\(\s*П\s*\)?/gu, '').replace(/[()]/g, '');
+      const label = base === 'К' ? 'Касание' : base === 'ЛПВ' ? 'Линия прямой видимости' : (base || raw);
+      return { area: true, label: `${label}, площадное` };
+    }
+    if (compact === 'К(А)') return { area: false, label: 'Касание (А) — см. описание' };
+    const base = compact.replace(/[()]/g, '');
+    if (base === 'К') return { area: false, label: 'Касание' };
+    if (base === 'ЛПВ') return { area: false, label: 'Линия прямой видимости' };
+    return { area: false, label: raw };
+  }
+
+  function spellDurationInfo(spell, force = 1) {
+    const raw = String(spell?.duration || '').trim();
+    if (raw === 'М') return { badge: 'Мгновенная', text: 'Срабатывает и исчезает.' };
+    if (raw === 'П') return { badge: 'Поддерживаемая', text: 'Действует, пока вы её поддерживаете. Каждое поддерживаемое заклинание даёт −2 к проверкам.' };
+    if (raw === 'С' || raw === 'C') return { badge: 'Стабильная', text: `Удерживайте ${fmt(force)} боевых ходов, затем эффект становится постоянным и немагическим.` };
+    if (!raw) return { badge: 'Не указана', text: 'В каталоге нет данных о длительности.' };
+    return { badge: raw, text: 'Особая — смотрите описание заклинания.' };
+  }
+
+  function spellDamageLabel(spell) {
+    const raw = String(spell?.damage || '').trim();
+    if (!raw) return '';
+    if (raw === 'Ф') return 'физический';
+    if (raw === 'О') return 'оглушающий';
+    return raw;
+  }
+
   function powerSummaryFor(power) {
     if (power.summary) return power.summary;
     const item = DATA.powers.find(candidate => candidate.id === power.catalogId || norm(candidate.name) === norm(power.name));
@@ -3969,7 +4043,7 @@
   }
 
   function overviewRollHelpHtml() {
-    return `<div class="overview-roll-help">${icon('dice')}<span><strong>Кубики по клику.</strong> Нажмите на характеристику, навык, оружие, инициативу, уклонение, сопротивление урону, самоконтроль или память — кубики бросятся сразу.</span></div>`;
+    return `<div class="overview-roll-help">${icon('dice')}<span><strong>Кубики по клику.</strong> Нажмите на характеристику, навык, оружие, заклинание, инициативу, уклонение, сопротивление урону, самоконтроль или память — кубики бросятся сразу.</span></div>`;
   }
 
   function rollableStatTileHtml({ label, valueHtml, noteHtml, pool, detail, kind = 'defense', mode = 'pool', base = '', extraClass = '', ariaLabel = '' }) {
@@ -4007,6 +4081,27 @@
         <button class="btn btn-sm" type="button" data-nav="character" data-jump="attributes">${icon('character')} К атрибутам</button>
       </div>
       <div class="panel-body"><div class="overview-attribute-grid">${tiles}</div></div>
+    </section>`;
+  }
+
+  function overviewSpellsHtml(d = getDerived()) {
+    const ch = state.character;
+    if (!ch.spells.length) return '';
+    const canCast = num(d.effectiveMagic) > 0;
+    const cards = ch.spells.map(spell => {
+      const info = spellCastingInfo(spell, d);
+      const disabled = !canCast || info.pool <= 0;
+      return `<button class="overview-spell-item" type="button" data-action="cast-spell" data-uid="${esc(spell.uid)}" aria-label="${esc(`Выбрать заклинание «${spell.name}», пул ${info.pool}к6`)}" title="${esc(disabled ? 'Нет рейтинга Магии или пула для броска' : `Открыть бросок: ${info.pool}к6`)}"${disabled ? ' disabled' : ''}>
+        <span class="overview-spell-main"><strong>${esc(spell.name)}</strong><small>${esc(spell.group || 'Заклинание')} · ${esc(spell.spellType || '')}</small><small class="overview-spell-formula">${esc(info.detail)}</small></span>
+        <span class="overview-spell-pool"><strong>${fmt(info.pool)}</strong><small>к6</small><span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+      </button>`;
+    }).join('');
+    return `<section class="panel mt-16 overview-spells-panel">
+      <div class="panel-head">
+        <div><h2>Заклинания в игре <span class="badge">${ch.spells.length}</span></h2><p>Нажмите на заклинание, чтобы выбрать Мощь и бросить по формуле Магия + Чародейство [Мощь]. Специализация «Чародейство» учитывается автоматически, если подходит к категории.${canCast ? '' : ' Сейчас Магия равна 0 — броски недоступны.'}${d.woundPenalty ? ` Штраф от ран (−${d.woundPenalty}) уже учтён.` : ''}</p></div>
+        <button class="btn btn-sm" type="button" data-nav="magic">Магия</button>
+      </div>
+      <div class="panel-body"><div class="overview-spell-grid">${cards}</div></div>
     </section>`;
   }
 
@@ -4311,6 +4406,7 @@
         </section>
       </div>
       ${overviewLoadoutHtml()}
+      ${overviewSpellsHtml(d)}
       ${overviewQuickItemsHtml()}
       ${overviewSkillsHtml(d)}`;
   }
@@ -5923,7 +6019,10 @@
           ${sourceBadge(entry)}
         </div>
       </div>
-      <button class="icon-btn is-danger" type="button" data-action="remove-row" data-arr="spells" data-uid="${esc(entry.uid)}" aria-label="Удалить заклинание ${esc(entry.name)}" title="Удалить">${icon('trash')}</button>
+      <div class="line-item-controls">
+        <button class="btn btn-sm" type="button" data-action="cast-spell" data-uid="${esc(entry.uid)}" aria-label="Бросить заклинание ${esc(entry.name)}" title="Выбрать Мощь и бросить заклинание">${icon('dice')} Бросить</button>
+        <button class="icon-btn is-danger" type="button" data-action="remove-row" data-arr="spells" data-uid="${esc(entry.uid)}" aria-label="Удалить заклинание ${esc(entry.name)}" title="Удалить">${icon('trash')}</button>
+      </div>
       <div class="stat-chips line-item-full">${statChips(entry.stats, 6)}</div>
       ${spellSummaryFor(entry) ? `<details class="augment-effect"><summary>Что делает</summary><p>${esc(spellSummaryFor(entry))}</p></details>` : ''}
       <input class="note-input" type="text" data-arr="spells" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: формула, фок, особые условия…" aria-label="Заметка к заклинанию ${esc(entry.name)}">
@@ -7492,13 +7591,177 @@
     </div>`;
   }
 
+  function spellCastFactsHtml(s) {
+    if (!s?.spell) return '';
+    const spell = s.spell;
+    const magic = Math.max(0, int(s.magic, 0));
+    const force = clamp(int(s.force, 1), 1, Math.max(1, int(s.maxForce, 1)));
+    const range = spellRangeInfo(spell);
+    const duration = spellDurationInfo(spell, force);
+    const drainInfo = spellDrainInfo(spell);
+    const drainValue = drainInfo ? drainInfo.value(force) : null;
+    const damage = spellDamageLabel(spell);
+    const facts = [
+      `<div class="spell-fact" data-spell-fact="limit"><span>Предел</span> <strong>Мощь ${fmt(force)}</strong></div>`,
+      `<div class="spell-fact" data-spell-fact="range"><span>Дальность</span> <strong>${esc(range.label)}</strong></div>`,
+    ];
+    if (range.area) facts.push(`<div class="spell-fact" data-spell-fact="area"><span>Область</span> <strong>Сфера радиусом ${fmt(force)} м</strong> <small>Если в описании заклинания не указано иное</small></div>`);
+    facts.push(`<div class="spell-fact" data-spell-fact="duration"><span>Длительность</span> <strong>${esc(duration.badge)}</strong> <small>${esc(duration.text)}</small></div>`);
+    if (damage) facts.push(`<div class="spell-fact" data-spell-fact="damage"><span>Урон</span> <strong>${esc(damage)}</strong> <small>Значение урона и сопротивление цели — по описанию</small></div>`);
+    facts.push(drainInfo
+      ? `<div class="spell-fact" data-spell-fact="drain"><span>Истощение</span> <strong>${fmt(drainValue)}</strong> <small>${esc(drainInfo.label)}, минимум 2</small></div>`
+      : '<div class="spell-fact" data-spell-fact="drain"><span>Истощение</span> <strong>—</strong> <small>В каталоге нет формулы</small></div>');
+    return `<div class="spell-cast-facts" id="spellCastFacts" aria-live="polite">
+      <div class="spell-cast-facts-head"><span class="micro">${esc([spell.group, spell.spellType].filter(Boolean).join(' · ') || 'Заклинание')}</span><strong>${esc(spell.name)}</strong></div>
+      <div class="spell-fact-grid">${facts.join('')}</div>
+      ${force > magic ? `<p class="spell-cast-warning">Мощь выше Магии. Если после предела останется больше ${fmt(magic)} успехов, Истощение будет физическим.</p>` : ''}
+    </div>`;
+  }
+
+  function spellCastSetupHtml(s) {
+    if (!s?.spell) return '';
+    const options = (state.character.spells || []).map(spell => `<option value="${esc(spell.uid)}"${spell.uid === s.spell.uid ? ' selected' : ''}>${esc(spell.name)}</option>`).join('');
+    return `<div class="spell-cast-setup" id="spellCastSetup">
+      <div class="spell-cast-controls">
+        <label class="field"><span class="field-label">Заклинание</span><select class="input" id="castSpellSelect" aria-label="Выбрать заклинание">${options}</select></label>
+        <label class="field"><span class="field-label">Мощь (предел)</span><input class="input" id="castForce" type="number" min="1" max="${esc(s.maxForce)}" step="1" value="${esc(s.force)}" aria-label="Мощь заклинания (предел)"><small class="spell-cast-limit-hint">от 1 до ${fmt(s.maxForce)} · это 2 × Магия</small></label>
+      </div>
+      ${spellCastFactsHtml(s)}
+    </div>`;
+  }
+
+  function spellCastOutcomeHtml(s, stats) {
+    if (!s?.spell) return '';
+    const spell = s.spell;
+    const magic = Math.max(0, int(s.magic, 0));
+    const force = clamp(int(s.force, 1), 1, Math.max(1, int(s.maxForce, 1)));
+    const hitsBefore = stats.hits;
+    const hitsAfter = Math.min(hitsBefore, force);
+    const drainInfo = spellDrainInfo(spell);
+    const drainValue = drainInfo ? drainInfo.value(force) : null;
+    const physical = hitsAfter > magic;
+    const range = spellRangeInfo(spell);
+    const duration = spellDurationInfo(spell, force);
+    const damage = spellDamageLabel(spell);
+    const drainType = physical ? 'физический' : 'оглушающий';
+    return `<section class="spell-outcome" id="spellCastOutcome" aria-label="Результат заклинания">
+      <div class="spell-outcome-head"><span class="micro">Результат заклинания</span><strong>${esc(spell.name)}</strong></div>
+      <div class="spell-outcome-stats">
+        <div class="spell-outcome-stat"><span>Успехов до предела</span><strong>${fmt(hitsBefore)}</strong></div>
+        <div class="spell-outcome-stat" data-spell-result="hits"><span>Учтённых успехов</span><strong>${fmt(hitsAfter)}</strong><small>предел — Мощь ${fmt(force)}</small></div>
+        <div class="spell-outcome-stat" data-spell-result="drain"><span>Истощение</span><strong>${drainValue === null ? '—' : fmt(drainValue)}</strong><small>${drainValue === null ? 'нет формулы' : `${drainType} урон`}</small></div>
+      </div>
+      <div class="spell-outcome-tags">
+        ${range.area ? `<span class="badge">Область: радиус ${fmt(force)} м</span>` : ''}
+        <span class="badge">${esc(duration.badge)}</span>
+        ${damage ? `<span class="badge">Урон: ${esc(damage)}</span>` : ''}
+      </div>
+      ${stats.critical
+        ? '<p class="spell-outcome-note">Критический глюк: заклинание вырывается из-под контроля — последствия определяет ведущий.</p>'
+        : stats.glitch ? '<p class="spell-outcome-note">Глюк: Истощение может усилиться (обычно +2) или эффект исказится — на усмотрение ведущего.</p>' : ''}
+      <p class="spell-outcome-note">Предел Мощи уже применён к числу учтённых успехов. Сопротивление Истощению и последствия эффекта ведущий разыгрывает по правилам.</p>
+    </section>`;
+  }
+
+  function refreshSpellCastFacts() {
+    if (!diceModalState?.spell) return;
+    const host = document.getElementById('spellCastFacts');
+    if (host) host.outerHTML = spellCastFactsHtml(diceModalState);
+  }
+
+  function setSpellCastForce(value) {
+    if (!diceModalState?.spell) return;
+    diceModalState.force = clamp(int(value, diceModalState.force || 1), 1, Math.max(1, int(diceModalState.maxForce, 1)));
+    diceModalState.edge = Boolean(document.getElementById('diceEdge')?.checked);
+    const poolInput = document.getElementById('dicePool');
+    if (poolInput) diceModalState.pool = clamp(int(poolInput.value, diceModalState.pool || 1), 1, 100);
+    diceModalState.rolled = false;
+    diceModalState.rolls = [];
+    diceModalState.rerolled = 0;
+    state.ui.dicePool = diceModalState.pool;
+    state.ui.diceEdge = diceModalState.edge;
+    saveState();
+    refreshSpellCastFacts();
+    refreshDiceResults();
+  }
+
+  function selectSpellForCast(uidValue) {
+    if (!diceModalState?.spell) return;
+    const spell = (state.character.spells || []).find(entry => entry.uid === uidValue);
+    if (!spell) return;
+    const info = spellCastingInfo(spell);
+    if (info.pool <= 0) {
+      showToast(`Пул заклинания «${spell.name}» — 0к6: проверьте Магию, навык и раны.`, 'info');
+      const select = document.getElementById('castSpellSelect');
+      if (select) select.value = diceModalState.spell.uid;
+      return;
+    }
+    diceModalState.spell = { ...spell, stats: (spell.stats || []).map(stat => ({ ...stat })) };
+    diceModalState.casting = info;
+    diceModalState.pool = info.pool;
+    diceModalState.magic = info.magic;
+    diceModalState.maxForce = Math.max(1, info.magic * 2);
+    diceModalState.force = clamp(diceModalState.force || info.magic, 1, diceModalState.maxForce);
+    diceModalState.context = { label: spell.name, detail: info.detail, note: spellCastingNote(info), kind: 'spell' };
+    diceModalState.edge = Boolean(document.getElementById('diceEdge')?.checked);
+    diceModalState.rolled = false;
+    diceModalState.rolls = [];
+    diceModalState.rerolled = 0;
+    state.ui.dicePool = info.pool;
+    state.ui.diceEdge = diceModalState.edge;
+    saveState();
+    const poolInput = document.getElementById('dicePool');
+    if (poolInput) poolInput.value = String(info.pool);
+    const forceInput = document.getElementById('castForce');
+    if (forceInput) {
+      forceInput.max = String(diceModalState.maxForce);
+      forceInput.value = String(diceModalState.force);
+    }
+    const hint = document.querySelector('.spell-cast-limit-hint');
+    if (hint) hint.textContent = `от 1 до ${fmt(diceModalState.maxForce)} · это 2 × Магия`;
+    const context = document.querySelector('#modalRoot .dice-context');
+    if (context) context.outerHTML = diceContextHtml(diceModalState);
+    refreshSpellCastFacts();
+    refreshDiceResults();
+  }
+
+  function openSpellCastModal(uidValue) {
+    const spell = (state.character.spells || []).find(entry => entry.uid === uidValue);
+    if (!spell) return;
+    const d = getDerived();
+    const info = spellCastingInfo(spell, d);
+    if (info.magic <= 0) {
+      showToast('Магия равна 0 — сначала задайте рейтинг Магии на вкладке «Персонаж».', 'info');
+      return;
+    }
+    if (info.pool <= 0) {
+      showToast(`Пул заклинания «${spell.name}» — 0к6: проверьте Магию, навык и раны.`, 'info');
+      return;
+    }
+    const maxForce = Math.max(1, info.magic * 2);
+    state.ui.dicePool = info.pool;
+    state.ui.diceEdge = false;
+    saveState();
+    diceModalState = {
+      mode: 'pool', pool: info.pool, edge: false, base: 0,
+      context: { label: spell.name, detail: info.detail, note: spellCastingNote(info), kind: 'spell' },
+      rolled: false, rolls: [], rerolled: 0,
+      spell: { ...spell, stats: (spell.stats || []).map(stat => ({ ...stat })) },
+      force: clamp(info.magic, 1, maxForce),
+      maxForce,
+      magic: info.magic,
+      casting: info,
+    };
+    showModal(diceModalHtml());
+  }
+
   function diceContextHtml(s) {
     const c = s.context;
     if (!c) return '';
-    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет', attribute: 'Характеристика' };
+    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет', attribute: 'Характеристика', spell: 'Заклинание' };
     return `<div class="dice-context" data-dice-context="${esc(c.kind || 'pool')}">
       <div class="dice-context-copy">
-        <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : 'Бросок с обзора'}</span>
+        <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : s.spell ? 'Бросок заклинания' : 'Бросок с обзора'}</span>
         <strong>${esc(c.label || 'Бросок')}</strong>
         ${c.detail ? `<small>${esc(c.detail)}</small>` : ''}
         ${c.note ? `<span class="dice-context-note">${esc(c.note)}</span>` : ''}
@@ -7523,7 +7786,7 @@
     const statusClass = stats.critical ? 'pink' : stats.glitch ? 'amber' : 'acid';
     return `<div class="dice-results">
       <div class="dice-summary">
-        <div class="dice-stat"><strong>${stats.hits}</strong><span>успехов</span></div>
+        <div class="dice-stat"><strong>${stats.hits}</strong><span>${s.spell ? 'успехов до предела' : 'успехов'}</span></div>
         <div class="dice-stat"><strong>${stats.ones}</strong><span>единиц</span></div>
         <div class="dice-stat"><strong>${stats.total}</strong><span>кубиков</span></div>
       </div>
@@ -7531,26 +7794,30 @@
       <div class="dice-status"><span class="badge ${statusClass}">${status}</span>${s.edge ? '<span class="badge">Правило шести</span>' : ''}${stats.extra ? `<span class="badge">доп. кубиков: ${stats.extra}</span>` : ''}${s.rerolled ? `<span class="badge">переброшено: ${s.rerolled}</span>` : ''}</div>
       ${s.edge ? '<p class="save-note">Правило шести: шестёрки перебрасываются и остаются успехами.</p>' : ''}
       <p class="save-note">Глюк — если единиц не меньше половины кубиков пула. Критический глюк — глюк без единого успеха.</p>
-    </div>`;
+    </div>${s.spell ? spellCastOutcomeHtml(s, stats) : ''}`;
   }
 
   function diceModalHtml() {
     const s = diceModalState;
     if (!s) return '';
     const initiative = s.mode === 'initiative';
-    const intro = initiative
+    const spell = Boolean(s.spell);
+    const intro = spell
+      ? 'Выберите заклинание и Мощь, затем бросьте. Пул — Магия + Чародейство, предел — выбранная Мощь; после броска появятся параметры эффекта и Истощение.'
+      : initiative
       ? 'Инициатива: база + сумма выпавших кубиков. Успехи и глюки здесь не считаются.'
       : s.context
         ? 'Пул рассчитан по листу. Можно поправить количество кубиков, включить Грань или перебросить результат.'
         : 'Свободный пул кубиков без привязки к навыкам. Укажите количество и бросьте. Успех — 5 или 6 на кубике.';
     return `<div class="modal-backdrop">
-      <section class="modal modal-narrow dice-modal" role="dialog" aria-modal="true" aria-labelledby="diceModalTitle">
+      <section class="modal modal-narrow dice-modal${spell ? ' spell-casting-modal' : ''}" role="dialog" aria-modal="true" aria-labelledby="diceModalTitle">
         <div class="modal-head">
-          <div><h2 id="diceModalTitle">Кубики Shadowrun</h2><p>${intro}</p></div>
+          <div><h2 id="diceModalTitle">${spell ? 'Бросок заклинания' : 'Кубики Shadowrun'}</h2><p>${intro}</p></div>
           <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>
         </div>
         <div class="modal-content">
           ${s.context ? diceContextHtml(s) : ''}
+          ${s.spell ? spellCastSetupHtml(s) : ''}
           <div class="dice-controls">
             <label class="field"><span class="field-label">${initiative ? 'Кубики инициативы' : 'Количество кубиков'}</span><input class="input" id="dicePool" type="number" min="1" max="100" step="1" value="${esc(s.pool)}" aria-label="${initiative ? 'Кубики инициативы' : 'Количество кубиков'}"></label>
             ${initiative ? '' : `<label class="dice-edge-toggle"><input type="checkbox" id="diceEdge" ${s.edge ? 'checked' : ''}><span><strong>С Гранью: правило шести</strong><small>Каждая 6 приносит успех и перебрасывается; если снова 6 — ещё раз.</small></span></label>`}
@@ -7563,7 +7830,7 @@
           <div id="diceResults">${diceResultHtml()}</div>
         </div>
         <div class="modal-footer">
-          <span class="save-note" style="margin-right:auto">${initiative ? 'Кубики инициативы складываются; Грань как ресурс здесь не списывается.' : s.context ? 'Это бросок пула с обзора: ситуативные модификаторы и защита цели не учитываются.' : 'Грань как ресурс здесь не списывается — это свободный калькулятор бросков.'}</span>
+          <span class="save-note" style="margin-right:auto">${initiative ? 'Кубики инициативы складываются; Грань как ресурс здесь не списывается.' : spell ? 'Пул и параметры заклинания рассчитаны по листу и каталогу; ситуативные модификаторы и поддержание добавляйте вручную. Грань как ресурс не списывается.' : s.context ? 'Это бросок пула с обзора: ситуативные модификаторы и защита цели не учитываются.' : 'Грань как ресурс здесь не списывается — это свободный калькулятор бросков.'}</span>
           <button class="btn btn-primary" type="button" data-action="close-modal">Готово</button>
         </div>
       </section>
@@ -7625,6 +7892,11 @@
   }
 
   function rollDiceFresh() {
+    if (diceModalState?.spell) {
+      const forceInput = document.getElementById('castForce');
+      if (forceInput) diceModalState.force = clamp(int(forceInput.value, diceModalState.force || 1), 1, Math.max(1, int(diceModalState.maxForce, 1)));
+      refreshSpellCastFacts();
+    }
     const { pool, edge } = readDiceControls();
     if (!diceModalState) diceModalState = {};
     diceModalState.pool = pool;
@@ -9075,6 +9347,9 @@
       case 'open-dice':
         openDiceModal();
         break;
+      case 'cast-spell':
+        openSpellCastModal(actionElement.dataset.uid);
+        break;
       case 'roll-pool':
         openOverviewDiceRoll(actionElement);
         break;
@@ -9407,6 +9682,11 @@
       saveState();
       return;
     }
+    if (target.id === 'castForce' && diceModalState?.spell) {
+      const force = clamp(int(target.value, diceModalState.force || 1), 1, Math.max(1, int(diceModalState.maxForce, 1)));
+      if (force !== diceModalState.force || diceModalState.rolled) setSpellCastForce(force);
+      return;
+    }
     if (target.id === 'skillFilter') {
       state.ui.skillFilter = target.value;
       const host = document.getElementById('skillsBody');
@@ -9436,6 +9716,17 @@
   function handleChange(event) {
     const target = event.target;
     if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLSelectElement)) return;
+
+    if (target.id === 'castSpellSelect' && diceModalState?.spell) {
+      selectSpellForCast(target.value);
+      return;
+    }
+    if (target.id === 'castForce' && diceModalState?.spell) {
+      const force = clamp(int(target.value, diceModalState.force || 1), 1, Math.max(1, int(diceModalState.maxForce, 1)));
+      target.value = String(force);
+      if (force !== diceModalState.force || diceModalState.rolled) setSpellCastForce(force);
+      return;
+    }
 
     if (target.matches('[data-life-pool-item], [data-life-pool-points], [data-life-pool-skill]')) {
       const option = lifeOptionById(target.dataset.lifeOption);
