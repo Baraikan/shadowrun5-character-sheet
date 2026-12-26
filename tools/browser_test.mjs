@@ -168,6 +168,7 @@ async function testFlow() {
   const initial = await evaluate(`({
     name: document.querySelector('.hero h1')?.textContent.trim(),
     nav: document.querySelectorAll('#mainNav .nav-item').length,
+    version: document.querySelector('.sidebar-version')?.textContent.replace(/\\s+/g, ' ').trim() || '',
     data: {
       weapons: SR_DATA.weapons.length, armor: SR_DATA.armor.length,
       augments: SR_DATA.augments.length, vehicles: SR_DATA.vehicles.length,
@@ -177,6 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
+  check('В подвале боковой панели показана актуальная версия приложения 1.21, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.21', JSON.stringify({ version: initial.version }));
   check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
