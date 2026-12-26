@@ -88,7 +88,7 @@ namespace ShadowrunSheetLauncher
                 listener = new TcpListener(IPAddress.Loopback, Port);
                 // Не передаём слушающий сокет дочерним установщику и новой версии:
                 // иначе унаследованный LISTEN-сокет занял бы порт после перезапуска.
-                try { SetHandleInformation(listener.Server.Handle, 1, 0); } catch { }
+                try { Log("listener non-inheritable=" + SetHandleInformation(listener.Server.Handle, 1, 0)); } catch { }
                 // После самообновления старые HTTP-соединения ещё могут быть в TIME_WAIT.
                 // Единственный экземпляр защищён именованным мьютексом, поэтому можно
                 // безопасно переиспользовать локальный порт для нового запуска.
@@ -657,7 +657,7 @@ namespace ShadowrunSheetLauncher
                 start.FileName = staged;
                 start.Arguments = "--apply-update \"" + currentExe.Replace("\"", "\\\"") + "\" " + currentPid.ToString();
                 start.WorkingDirectory = Path.GetDirectoryName(staged);
-                start.UseShellExecute = true;
+                start.UseShellExecute = false;
                 Process helper = Process.Start(start);
                 if (helper == null) throw new InvalidOperationException("Не удалось запустить установщик обновления");
                 WriteHttpResponse(stream, 200, contentType, Encoding.UTF8.GetBytes("{\"ok\":true,\"restarting\":true}"));
@@ -773,7 +773,7 @@ namespace ShadowrunSheetLauncher
                 ProcessStartInfo start = new ProcessStartInfo();
                 start.FileName = targetPath;
                 start.WorkingDirectory = Path.GetDirectoryName(targetPath);
-                start.UseShellExecute = true;
+                start.UseShellExecute = false;
                 Process.Start(start);
                 return 0;
             }
