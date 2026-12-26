@@ -9150,3 +9150,46 @@ textarea::placeholder {
     grid-template-columns: 1fr;
   }
 }
+
+/* Untrained skills: defaulting −1, and blocked default for skills that forbid it. */
+@media screen {
+  .defaulting-badge {
+    display: inline-flex;
+    margin-left: 4px;
+    padding: 2px 5px;
+    color: var(--pink);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    background: rgba(var(--pink-rgb), 0.09);
+    border: 1px solid rgba(var(--pink-rgb), 0.22);
+    border-radius: 5px;
+  }
+
+  .skill-default-note {
+    margin-top: 4px;
+    color: var(--dim);
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+
+  .skill-default-note.is-penalty {
+    color: var(--pink);
+  }
+
+  .overview-skill-row:disabled,
+  .overview-loadout-item:disabled,
+  .overview-quick-roll:disabled {
+    cursor: not-allowed;
+    opacity: 0.56;
+  }
+
+  .overview-skill-row:disabled:hover,
+  .overview-loadout-item:disabled:hover,
+  .overview-quick-roll:disabled:hover {
+    background: rgba(var(--wash-rgb), 0.027);
+    border-color: var(--line);
+  }
+}

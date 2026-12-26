@@ -2763,13 +2763,20 @@
   function weaponDicePool(entry, character = state.character) {
     const skillName = weaponSkillFor(entry);
     const skill = (character.skills || []).find(candidate => norm(candidate.name) === norm(skillName));
+    const catalogSkill = (DATA.skills || []).find(candidate => norm(candidate.name) === norm(skillName));
     const rating = skill ? effectiveSkillRating(skill, character) : 0;
     const attr = skill
       ? skillAttributeValue(skill, character)
-      : num(character.attributes.agility) + num(character.attrBonus.agility);
+      : attrTotal(catalogSkill?.attribute || 'agility', character);
+    const rule = untrainedSkillRule(rating, catalogSkill);
     const wound = getDerived(character).woundPenalty;
-    const pool = Math.max(0, attr + rating - wound);
-    return { skillName, skill, rating, attr, wound, pool, hasSpec: Boolean(skill?.spec), attrLabel: skill ? attrLabelForSkill(skill) : 'Ловкость' };
+    const pool = rule.blocked ? 0 : Math.max(0, attr + rating - rule.penalty - wound);
+    const spec = String(skill?.spec || '').trim();
+    return {
+      skillName, skill, rating, attr, wound, pool,
+      hasSpec: Boolean(spec) && rating > 0, spec, attrLabel: skill ? attrLabelForSkill(skill) : (ATTR_LABELS[catalogSkill?.attribute || 'agility'] || 'Ловкость'),
+      ...rule,
+    };
   }
 
   function weaponModCompatible(mod, weapon) {
@@ -2954,6 +2961,42 @@
     return Math.max(num(skill.rating), skillGroupRatingFor(skill, character));
   }
 
+  function skillCatalogFor(skill) {
+    if (!skill) return null;
+    return SKILLS_BY_ID.get(skill.catalogId)
+      || (DATA.skills || []).find(candidate => norm(candidate.name) === norm(skill.name))
+      || null;
+  }
+
+  function untrainedSkillRule(rating, catalogSkill) {
+    const untrained = num(rating) <= 0;
+    const canDefault = !catalogSkill || catalogSkill.canDefault !== false;
+    return {
+      untrained,
+      canDefault,
+      blocked: untrained && !canDefault,
+      penalty: untrained && canDefault ? 1 : 0,
+    };
+  }
+
+  function skillRollInfo(skill, character = state.character, derived = getDerived(character)) {
+    const rating = effectiveSkillRating(skill, character);
+    const attribute = skillAttributeValue(skill, character);
+    const rule = untrainedSkillRule(rating, skillCatalogFor(skill));
+    const wound = Math.max(0, num(derived.woundPenalty, 0));
+    const pool = rule.blocked ? 0 : Math.max(0, attribute + rating - rule.penalty - wound);
+    const attrLabel = attrLabelForSkill(skill);
+    const spec = String(skill.spec || '').trim();
+    const detail = rule.blocked
+      ? `${attrLabel} ${fmt(attribute)} + рейтинг ${fmt(rating)} — нельзя по умолчанию`
+      : `${attrLabel} ${fmt(attribute)} + рейтинг ${fmt(rating)}${rule.penalty ? ` − по умолчанию ${rule.penalty}` : ''}${wound ? ` − раны ${wound}` : ''}`;
+    return {
+      rating, attribute, attrLabel, wound, pool, detail,
+      spec, hasSpec: Boolean(spec) && rating > 0,
+      ...rule,
+    };
+  }
+
   function skillSummaryFor(skill) {
     if (skill.summary) return skill.summary;
     const item = SKILLS_BY_ID.get(skill.catalogId)
@@ -2980,17 +3023,20 @@
     const skill = (ch.skills || []).find(entry => norm(entry.name) === norm('Чародейство'));
     const rating = skill ? effectiveSkillRating(skill) : 0;
     const spec = skill ? String(skill.spec || '').trim() : '';
-    const specMatch = Boolean(spec && spell && spellSpecializationMatches(spec, spell.group));
+    const rule = untrainedSkillRule(rating, skillCatalogFor(skill) || (DATA.skills || []).find(entry => norm(entry.name) === norm('Чародейство')));
+    const specMatch = Boolean(rating > 0 && spec && spell && spellSpecializationMatches(spec, spell.group));
     const wound = num(derived.woundPenalty, 0);
-    const pool = Math.max(0, magic + rating + (specMatch ? 2 : 0) - wound);
+    const pool = rule.blocked ? 0 : Math.max(0, magic + rating + (specMatch ? 2 : 0) - rule.penalty - wound);
     const formula = [`Магия ${fmt(magic)}`, `Чародейство ${fmt(rating)}`];
     if (specMatch) formula.push(`специализация «${spec}» 2`);
-    const detail = `${formula.join(' + ')}${wound ? ` − раны ${wound}` : ''} [Мощь]`;
-    return { magic, rating, spec, specMatch, wound, pool, detail, hasSkill: Boolean(skill) };
+    const detail = `${formula.join(' + ')}${rule.penalty ? ` − по умолчанию ${rule.penalty}` : ''}${wound ? ` − раны ${wound}` : ''} [Мощь]`;
+    return { magic, rating, spec, specMatch, wound, pool, detail, hasSkill: Boolean(skill), ...rule };
   }
 
   function spellCastingNote(info) {
-    if (!info.hasSkill) return 'Навык «Чародейство» не найден — в пул входит только Магия.';
+    if (info.blocked) return 'Навык «Чародейство» нельзя использовать по умолчанию — нужен рейтинг 1+.';
+    if (info.penalty) return `Навык «Чародейство» не изучен: штраф −${info.penalty} за проверку по умолчанию учтён.`;
+    if (!info.hasSkill) return 'Навык «Чародейство» не найден в листе.';
     if (info.specMatch) return `Специализация «${info.spec}» (+2) применена к этой категории.`;
     if (info.spec) return `Специализация «${info.spec}» к этой категории не применяется.`;
     return '';
@@ -4087,18 +4133,28 @@
   function overviewSpellsHtml(d = getDerived()) {
     const ch = state.character;
     if (!ch.spells.length) return '';
-    const canCast = num(d.effectiveMagic) > 0;
+    const magic = num(d.effectiveMagic);
+    const canCast = ch.spells.some(spell => {
+      const info = spellCastingInfo(spell, d);
+      return !info.blocked && info.pool > 0;
+    });
+    const castInfo = ch.spells.length ? spellCastingInfo(ch.spells[0], d) : null;
+    const unavailableReason = canCast ? '' : magic <= 0
+      ? ' Сейчас Магия равна 0 — броски недоступны.'
+      : castInfo?.blocked
+        ? ' Для бросков нужен навык «Чародейство» с рейтингом 1+ — по умолчанию он не используется.'
+        : ' Пул заклинаний сейчас 0к6 — проверьте штраф от ран и навык «Чародейство».';
     const cards = ch.spells.map(spell => {
       const info = spellCastingInfo(spell, d);
-      const disabled = !canCast || info.pool <= 0;
-      return `<button class="overview-spell-item" type="button" data-action="cast-spell" data-uid="${esc(spell.uid)}" aria-label="${esc(`Выбрать заклинание «${spell.name}», пул ${info.pool}к6`)}" title="${esc(disabled ? 'Нет рейтинга Магии или пула для броска' : `Открыть бросок: ${info.pool}к6`)}"${disabled ? ' disabled' : ''}>
+      const disabled = !canCast || info.blocked || info.pool <= 0;
+      return `<button class="overview-spell-item" type="button" data-action="cast-spell" data-uid="${esc(spell.uid)}" aria-label="${esc(disabled ? `Заклинание «${spell.name}» сейчас недоступно` : `Выбрать заклинание «${spell.name}», пул ${info.pool}к6`)}" title="${esc(disabled ? 'Нужен рейтинг Магии и хотя бы 1 пункт навыка Чародейство' : `Открыть бросок: ${info.pool}к6`)}"${disabled ? ' disabled' : ''}>
         <span class="overview-spell-main"><strong>${esc(spell.name)}</strong><small>${esc(spell.group || 'Заклинание')} · ${esc(spell.spellType || '')}</small><small class="overview-spell-formula">${esc(info.detail)}</small></span>
-        <span class="overview-spell-pool"><strong>${fmt(info.pool)}</strong><small>к6</small><span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+        <span class="overview-spell-pool"><strong>${disabled ? '—' : fmt(info.pool)}</strong><small>${disabled ? 'нельзя' : 'к6'}</small><span class="overview-roll-mark" aria-hidden="true">${disabled ? '' : icon('dice')}</span></span>
       </button>`;
     }).join('');
     return `<section class="panel mt-16 overview-spells-panel">
       <div class="panel-head">
-        <div><h2>Заклинания в игре <span class="badge">${ch.spells.length}</span></h2><p>Нажмите на заклинание, чтобы выбрать Мощь и бросить по формуле Магия + Чародейство [Мощь]. Специализация «Чародейство» учитывается автоматически, если подходит к категории.${canCast ? '' : ' Сейчас Магия равна 0 — броски недоступны.'}${d.woundPenalty ? ` Штраф от ран (−${d.woundPenalty}) уже учтён.` : ''}</p></div>
+        <div><h2>Заклинания в игре <span class="badge">${ch.spells.length}</span></h2><p>Нажмите на заклинание, чтобы выбрать Мощь и бросить по формуле Магия + Чародейство [Мощь]. Специализация «Чародейство» учитывается автоматически, если подходит к категории.${unavailableReason}${d.woundPenalty ? ` Штраф от ран (−${d.woundPenalty}) уже учтён.` : ''}</p></div>
         <button class="btn btn-sm" type="button" data-nav="magic">Магия</button>
       </div>
       <div class="panel-body"><div class="overview-spell-grid">${cards}</div></div>
@@ -4109,9 +4165,21 @@
     const skill = (character.skills || []).find(row => norm(row.name) === norm(skillName));
     const catalogSkill = (DATA.skills || []).find(row => norm(row.name) === norm(skillName));
     const fallbackAttr = catalogSkill?.attribute || 'logic';
-    return skill
+    const base = skill
       ? { attribute: skillAttributeValue(skill, character), rating: effectiveSkillRating(skill, character), attrLabel: attrLabelForSkill(skill) }
       : { attribute: attrTotal(fallbackAttr, character), rating: 0, attrLabel: ATTR_LABELS[fallbackAttr] || '—' };
+    return { ...base, ...untrainedSkillRule(base.rating, catalogSkill) };
+  }
+
+  function quickItemSkillFormula(info, skillName) {
+    const suffix = info.blocked ? ' — нельзя по умолчанию' : info.penalty ? ` − по умолчанию ${info.penalty}` : '';
+    return `${info.attrLabel} ${fmt(info.attribute)} + ${skillName} ${fmt(info.rating)}${suffix}`;
+  }
+
+  function quickItemSkillNote(info, skillName) {
+    if (info.blocked) return ` Навык «${skillName}» нельзя использовать по умолчанию — нужен рейтинг 1+.`;
+    if (info.penalty) return ` Проверка по умолчанию: штраф −${info.penalty} уже учтён.`;
+    return '';
   }
 
   function inventoryQuickAction(entry, derived = getDerived()) {
@@ -4119,15 +4187,16 @@
     const name = norm(entry.name);
     const rating = Math.max(1, int(entry.rating, 1));
     const wound = Math.max(0, num(derived.woundPenalty, 0));
-    const make = (detail, basePool, note) => ({
+    const make = (detail, basePool, note, blocked = false) => ({
       label: entry.name,
       detail: `${detail}${wound ? ` − раны ${wound}` : ''}`,
-      pool: Math.max(0, basePool - wound),
+      pool: blocked ? 0 : Math.max(0, basePool - wound),
       note,
+      blocked,
     });
     if (name === 'аптечка') {
       const firstAid = quickItemSkillData('Первая Помощь');
-      return make(`${firstAid.attrLabel} ${fmt(firstAid.attribute)} + Первая Помощь ${fmt(firstAid.rating)} + аптечка ${fmt(rating)}`, firstAid.attribute + firstAid.rating + rating, 'Аптечка добавляет свой рейтинг к проверке Первой Помощи.');
+      return make(`${quickItemSkillFormula(firstAid, 'Первая Помощь')} + аптечка ${fmt(rating)}`, firstAid.attribute + firstAid.rating - firstAid.penalty + rating, `Аптечка добавляет свой рейтинг к проверке Первой Помощи.${quickItemSkillNote(firstAid, 'Первая Помощь')}`, firstAid.blocked);
     }
     if (name === 'пластырь-противоядие' || name === 'респиратор') {
       const body = attrTotal('body');
@@ -4140,15 +4209,15 @@
     }
     if (name === 'сканер жучков') {
       const warfare = quickItemSkillData('Радиоэлектронная Война');
-      return make(`${warfare.attrLabel} ${fmt(warfare.attribute)} + Радиоэлектронная Война ${fmt(warfare.rating)}`, warfare.attribute + warfare.rating, `Предел проверки — рейтинг сканера ${fmt(rating)}.`);
+      return make(quickItemSkillFormula(warfare, 'Радиоэлектронная Война'), warfare.attribute + warfare.rating - warfare.penalty, `Предел проверки — рейтинг сканера ${fmt(rating)}.${quickItemSkillNote(warfare, 'Радиоэлектронная Война')}`, warfare.blocked);
     }
     if (name === 'копир ключ-карт') {
       const hardware = quickItemSkillData('Железо');
-      return make(`${hardware.attrLabel} ${fmt(hardware.attribute)} + Железо ${fmt(hardware.rating)}`, hardware.attribute + hardware.rating, `Порог 2; рейтинг копира ${fmt(rating)} учитывается во встречной проверке.`);
+      return make(quickItemSkillFormula(hardware, 'Железо'), hardware.attribute + hardware.rating - hardware.penalty, `Порог 2; рейтинг копира ${fmt(rating)} учитывается во встречной проверке.${quickItemSkillNote(hardware, 'Железо')}`, hardware.blocked);
     }
     if (name === 'автоотмычка') {
       const locksmith = quickItemSkillData('Замочник');
-      return make(`${locksmith.attrLabel} ${fmt(locksmith.attribute)} + Замочник ${fmt(locksmith.rating)}`, locksmith.attribute + locksmith.rating, `Рейтинг автоотмычки ${fmt(rating)} добавляется к пределу при взломе механического замка.`);
+      return make(quickItemSkillFormula(locksmith, 'Замочник'), locksmith.attribute + locksmith.rating - locksmith.penalty, `Рейтинг автоотмычки ${fmt(rating)} добавляется к пределу при взломе механического замка.${quickItemSkillNote(locksmith, 'Замочник')}`, locksmith.blocked);
     }
     return null;
   }
@@ -4164,9 +4233,12 @@
       const qty = Math.max(1, num(entry.qty, 1));
       const meta = [entry.isRated ? `Рейтинг ${num(entry.rating, 1)}` : '', qty > 1 ? `×${fmt(qty)}` : ''].filter(Boolean).join(' · ');
       if (action) {
-        return `<button class="overview-quick-item overview-quick-roll" type="button" ${overviewRollAttrs({ pool: action.pool, label: action.label, detail: action.detail, note: action.note, kind: 'item' })} aria-label="${esc(`Бросить «${entry.name}»: ${fmt(action.pool)}к6`)}" title="Бросить ${fmt(action.pool)}к6">
+        const blocked = Boolean(action.blocked);
+        const rollAttrs = blocked ? '' : overviewRollAttrs({ pool: action.pool, label: action.label, detail: action.detail, note: action.note, kind: 'item' });
+        const aria = blocked ? `Нельзя применить «${entry.name}» без навыка: нужен рейтинг 1+` : `Бросить «${entry.name}»: ${fmt(action.pool)}к6`;
+        return `<button class="overview-quick-item overview-quick-roll${blocked ? ' is-blocked' : ''}" type="button" ${rollAttrs}${blocked ? ' disabled' : ''} aria-label="${esc(aria)}" title="${esc(blocked ? 'Нельзя по умолчанию: нужен рейтинг навыка 1+' : `Бросить ${fmt(action.pool)}к6`)}">
           <span class="overview-quick-main"><strong>${esc(entry.name)}</strong><small>${esc(meta || entry.group || 'Предмет')}</small></span>
-          <span class="overview-quick-pool"><strong>${fmt(action.pool)}к6</strong><small>${esc(action.detail)}</small><span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
+          <span class="overview-quick-pool"><strong>${blocked ? '—' : `${fmt(action.pool)}к6`}</strong><small>${esc(action.detail)}</small><span class="overview-roll-mark" aria-hidden="true">${blocked ? '' : icon('dice')}</span></span>
         </button>`;
       }
       return `<div class="overview-quick-item is-passive">
@@ -4176,7 +4248,7 @@
     }).join('');
     return `<section class="panel mt-16 overview-quick-panel" id="overviewQuickItems">
       <div class="panel-head">
-        <div><h2>Предметы под рукой <span class="badge">${quickItems.length}</span></h2><p>Аптечки, пластыри, респиратор и другие предметы, для которых есть проверка. Нажмите на карточку с кубиком — бросок откроется сразу; количество и заряд он не списывает.</p></div>
+        <div><h2>Предметы под рукой <span class="badge">${quickItems.length}</span></h2><p>Аптечки, пластыри, респиратор и другие предметы, для которых есть проверка. Нажмите на карточку с кубиком — бросок откроется сразу; количество и заряд он не списывает. Без нужного навыка действует штраф −1 по умолчанию; если так нельзя, карточка заблокирована.</p></div>
         <button class="btn btn-sm" type="button" data-nav="gear">Снаряжение</button>
       </div>
       <div class="panel-body"><div class="overview-quick-grid">${cards}</div></div>
@@ -4191,15 +4263,22 @@
     const ch = state.character;
     const weaponsHtml = ch.weapons.length
       ? `<div class="overview-loadout-list">${ch.weapons.map(weapon => {
-          const pool = weaponDicePool(weapon);
-          const skillSpec = pool.hasSpec ? String(pool.skill?.spec || '').trim() : '';
-          const detail = `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)}${pool.wound ? ` − раны ${pool.wound}` : ''}`;
-          const note = skillSpec ? `Специализация «${skillSpec}»: добавьте +2 к пулу, если применима.` : '';
-          const rollAttrs = overviewRollAttrs({ pool: pool.pool, label: `Атака: ${weapon.name}`, detail, note, kind: 'weapon' });
-          return `<button class="overview-loadout-item" type="button" ${rollAttrs} aria-label="${esc(`Бросить атаку «${weapon.name}»: ${pool.pool}к6`)}" title="Бросить атаку: ${pool.pool}к6">
+        const pool = weaponDicePool(weapon);
+        const skillSpec = pool.hasSpec ? String(pool.skill?.spec || '').trim() : '';
+          const detail = pool.blocked
+            ? `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)} — нельзя по умолчанию`
+            : `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)}${pool.penalty ? ` − по умолчанию ${pool.penalty}` : ''}${pool.wound ? ` − раны ${pool.wound}` : ''}`;
+          const notes = [];
+          if (pool.blocked) notes.push(`Навык «${pool.skillName}» нельзя использовать по умолчанию — нужен рейтинг 1+.`);
+          else if (pool.untrained) notes.push('Навык не изучен: штраф −1 за проверку по умолчанию уже учтён.');
+          if (skillSpec) notes.push(`Специализация «${skillSpec}»: добавьте +2 к пулу, если применима.`);
+          const note = notes.join(' ');
+          const rollAttrs = pool.blocked ? '' : overviewRollAttrs({ pool: pool.pool, label: `Атака: ${weapon.name}`, detail, note, kind: 'weapon' });
+          const aria = pool.blocked ? `Нельзя бросить атаку «${weapon.name}»: навык «${pool.skillName}» не используется по умолчанию` : `Бросить атаку «${weapon.name}»: ${pool.pool}к6`;
+          return `<button class="overview-loadout-item${pool.blocked ? ' is-blocked' : ''}" type="button" ${rollAttrs}${pool.blocked ? ' disabled' : ''} aria-label="${esc(aria)}" title="${esc(pool.blocked ? 'Нельзя использовать по умолчанию: нужен рейтинг навыка 1+' : `Бросить атаку: ${pool.pool}к6`)}">
           <div class="overview-loadout-main"><strong>${esc(weapon.name)}</strong><small>${esc(weapon.group || 'Оружие')}${(weapon.mods || []).length ? ` · модификаций: ${weapon.mods.length}` : ''}</small></div>
           <div class="stat-chips">${statChips(weapon.stats || [], 5)}</div>
-          <div class="overview-weapon-pool"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></div>
+          <div class="overview-weapon-pool"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.blocked ? '—' : `${pool.pool}к6`}</strong><small>${esc(detail)}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}${pool.untrained && pool.canDefault ? '<span class="defaulting-badge" title="Штраф за проверку без навыка">−1</span>' : ''}${pool.blocked ? '' : `<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span>`}</div>
           ${weapon.note ? `<p class="overview-loadout-note">${esc(weapon.note)}</p>` : ''}
         </button>`;
         }).join('')}</div>`
@@ -4212,7 +4291,7 @@
         </button>`).join('')}</div>`
       : emptyState('armor', 'Броня не надета', ch.armor.length ? 'На вкладке «Снаряжение» отметьте нужную броню кнопкой «Надето».' : 'Добавьте броню на вкладке «Снаряжение» и отметьте её надетой.', '');
     return `<div class="overview-loadout-grid mt-16">
-      <section class="panel"><div class="panel-head"><div><h2>Оружие <span class="badge">${ch.weapons.length}</span></h2><p>Нажмите на оружие, чтобы бросить атаку. Модификации и замена — на вкладке «Снаряжение».</p></div><button class="btn btn-sm" type="button" data-nav="gear">Снаряжение</button></div><div class="panel-body">${weaponsHtml}</div></section>
+      <section class="panel"><div class="panel-head"><div><h2>Оружие <span class="badge">${ch.weapons.length}</span></h2><p>Нажмите на оружие, чтобы бросить атаку. Если навык не изучен — −1 по умолчанию; запрещённый по умолчанию навык блокирует карточку. Модификации и замена — на вкладке «Снаряжение».</p></div><button class="btn btn-sm" type="button" data-nav="gear">Снаряжение</button></div><div class="panel-body">${weaponsHtml}</div></section>
       <section class="panel"><div class="panel-head"><div><h2>Броня надета <span class="badge">${equippedArmor.length}</span></h2><p>Только отмеченные надетые вещи. Их рейтинг уже сложён в броне выше. Нажмите на броню, чтобы открыть «Снаряжение».</p></div></div><div class="panel-body">${armorHtml}</div></section>
     </div>`;
   }
@@ -4223,27 +4302,28 @@
       return `<section class="panel mt-16 overview-skills-panel"><div class="panel-head"><div><h2>Навыки в игре</h2><p>Здесь появятся пулы кубиков всех навыков персонажа.</p></div></div><div class="panel-body">${emptyState('skills', 'Навыков нет', 'Добавьте навыки на вкладке «Навыки» — пулы сразу появятся на обзоре.', '')}</div></section>`;
     }
     const rows = ch.skills.map(skill => {
-      const groupRating = skillGroupRatingFor(skill);
-      const effective = Math.max(num(skill.rating), groupRating);
-      const attributeValue = skillAttributeValue(skill);
-      const pool = Math.max(0, attributeValue + effective - d.woundPenalty);
-      const hasSpec = Boolean((skill.spec || '').trim());
-      const attr = attrLabelForSkill(skill);
-      const detail = `${attr} ${fmt(attributeValue)} + рейтинг ${fmt(effective)}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`;
-      const note = hasSpec ? `Специализация «${skill.spec}»: добавьте +2 к пулу, если проверка подходит.` : '';
-      return { skill, pool, hasSpec, attr, detail, note };
+      const info = skillRollInfo(skill, ch, d);
+      const notes = [];
+      if (info.blocked) notes.push('Навык нельзя использовать по умолчанию — нужен рейтинг 1+.');
+      else if (info.untrained) notes.push('Навык не изучен: проверка по умолчанию, штраф −1 уже учтён.');
+      if (info.hasSpec) notes.push(`Специализация «${info.spec}»: добавьте +2 к пулу, если проверка подходит.`);
+      return { skill, ...info, attr: info.attrLabel, note: notes.join(' ') };
     }).sort((left, right) => right.pool - left.pool || String(left.skill.name).localeCompare(String(right.skill.name), 'ru'));
     return `<section class="panel mt-16 overview-skills-panel">
       <div class="panel-head">
-        <div><h2>Навыки в игре <span class="badge">${rows.length}</span></h2><p>Нажмите на навык, чтобы бросить пул: атрибут + рейтинг${d.woundPenalty ? ` − ${d.woundPenalty} за раны` : ''}. Специализация показана отдельным «+2».</p></div>
+        <div><h2>Навыки в игре <span class="badge">${rows.length}</span></h2><p>Нажмите на навык, чтобы бросить пул: атрибут + рейтинг${d.woundPenalty ? ` − ${d.woundPenalty} за раны` : ''}. Без рейтинга — проверка по умолчанию: атрибут −1 и без специализации; навыки с запретом по умолчанию не бросаются. Специализация показана отдельным «+2».</p></div>
         <button class="btn btn-sm" type="button" data-nav="skills">Все навыки</button>
       </div>
       <div class="panel-body">
         <div class="overview-skill-grid">
-          ${rows.map(row => `<button class="overview-skill-row" type="button" ${overviewRollAttrs({ pool: row.pool, label: row.skill.name, detail: row.detail, note: row.note, kind: 'skill' })} aria-label="${esc(`Бросить навык «${row.skill.name}»: ${row.pool}к6`)}" title="Бросить ${row.pool}к6">
+          ${rows.map(row => {
+            const rollAttrs = row.blocked ? '' : overviewRollAttrs({ pool: row.pool, label: row.skill.name, detail: row.detail, note: row.note, kind: 'skill' });
+            const aria = row.blocked ? `Навык «${row.skill.name}» нельзя использовать по умолчанию: нужен рейтинг` : `Бросить навык «${row.skill.name}»: ${row.pool}к6`;
+            return `<button class="overview-skill-row${row.blocked ? ' is-blocked' : ''}" type="button" ${rollAttrs}${row.blocked ? ' disabled' : ''} aria-label="${esc(aria)}" title="${esc(row.blocked ? 'Нельзя использовать по умолчанию: нужен рейтинг навыка 1+' : `Бросить ${row.pool}к6`)}">
             <span class="overview-skill-name"><strong>${esc(row.skill.name)}</strong><small>${esc(row.attr)}${row.skill.spec ? ` · ${esc(row.skill.spec)}` : ''}</small></span>
-            <span class="overview-skill-pool"><strong>${row.pool}</strong><small>к6</small>${row.hasSpec ? `<span class="overview-spec-bonus">+2</span>` : ''}<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span></span>
-          </button>`).join('')}
+            <span class="overview-skill-pool"><strong>${row.blocked ? '—' : row.pool}</strong><small>${row.blocked ? 'нельзя' : 'к6'}</small>${row.untrained && row.canDefault ? '<span class="defaulting-badge" title="Штраф за проверку без навыка">−1</span>' : ''}${row.hasSpec ? `<span class="overview-spec-bonus">+2</span>` : ''}${row.blocked ? '' : `<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span>`}</span>
+          </button>`;
+          }).join('')}
         </div>
       </div>
     </section>`;
@@ -5376,11 +5456,8 @@
       return emptyState('search', 'Ничего не найдено', `По запросу «${state.ui.skillFilter}» навыков нет. Измените поиск или очистите строку.`);
     }
     const tableRows = rows.map(skill => {
-      const groupRating = skillGroupRatingFor(skill);
-      const effectiveRating = Math.max(num(skill.rating), groupRating);
       const groupHint = skillGroupNamesFor(skill);
-      const pool = Math.max(0, skillAttributeValue(skill) + effectiveRating - d.woundPenalty);
-      const hasSpec = Boolean((skill.spec || '').trim());
+      const info = skillRollInfo(skill, ch, d);
       const special = skill.special === 'magic' || skill.special === 'resonance';
       const summary = skillSummaryFor(skill);
       return `<tr class="skill-row" data-skill-row="${esc(skill.uid)}">
@@ -5394,7 +5471,7 @@
         <td data-label="Атрибут"><span class="badge ${special ? 'violet' : 'cyan'}">${esc(attrLabelForSkill(skill))}</span></td>
         <td data-label="Рейтинг"><input class="input table-input" type="number" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="rating" value="${esc(skill.rating)}" min="0" max="13" step="1" aria-label="Рейтинг навыка ${esc(skill.name)}"></td>
         <td data-label="Специализация"><input class="input skill-spec-input" type="text" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="spec" value="${esc(skill.spec || '')}" placeholder="Специализация (если есть)" aria-label="Специализация навыка ${esc(skill.name)}"></td>
-        <td data-label="Бросок"><div class="skill-pool"><strong>${pool}</strong><small>куб.</small>${hasSpec ? `<span class="skill-special">+2 → ${pool + 2}</span>` : ''}</div></td>
+        <td data-label="Бросок"><div class="skill-pool"><strong>${info.blocked ? '—' : info.pool}</strong><small>${info.blocked ? 'нельзя' : 'куб.'}</small>${info.hasSpec ? `<span class="skill-special">+2 → ${info.pool + 2}</span>` : ''}</div>${info.blocked ? '<div class="skill-default-note">Нельзя по умолчанию: нужен рейтинг</div>' : info.untrained && info.canDefault ? '<div class="skill-default-note is-penalty">Штраф −1 за проверку по умолчанию</div>' : ''}</td>
         <td data-label="Удалить"><button class="icon-btn is-danger" type="button" data-action="remove-row" data-arr="skills" data-uid="${esc(skill.uid)}" aria-label="Удалить навык ${esc(skill.name)}" title="Удалить">${icon('trash')}</button></td>
       </tr>${summary ? `<tr class="skill-description-row"><td colspan="6"><details class="skill-description"><summary>Что делает навык</summary><p>${esc(summary)}</p></details></td></tr>` : ''}`;
     }).join('');
@@ -5410,14 +5487,15 @@
     let maxPool = 0;
     let topSkill = '';
     for (const skill of ch.skills) {
-      const pool = Math.max(0, skillAttributeValue(skill) + effectiveSkillRating(skill) + ((skill.spec || '').trim() ? 2 : 0) - d.woundPenalty);
+      const info = skillRollInfo(skill, ch, d);
+      const pool = info.blocked ? 0 : info.pool + (info.hasSpec ? 2 : 0);
       if (pool > maxPool) {
         maxPool = pool;
         topSkill = skill.name;
       }
     }
     return `
-      ${viewHead('Умения', 'Навыки', 'Бросок навыка = связанный атрибут + эффективный рейтинг − штраф от ран. Если навык входит в группу, берётся больший из личного рейтинга и рейтинга группы. Специализация добавляет +2 кубика, когда она применима; прочие штрафы вносит мастер.', pickerTrigger('Добавить навык', 'skill', 'Добавить навык'))}
+      ${viewHead('Умения', 'Навыки', 'Бросок навыка = связанный атрибут + эффективный рейтинг − штраф от ран. Если навык входит в группу, берётся больший из личного рейтинга и рейтинга группы. Без рейтинга — проверка по умолчанию: только атрибут −1, без специализации; навыки с запретом по умолчанию не бросаются. Специализация добавляет +2 кубика, когда она применима; прочие штрафы вносит мастер.', pickerTrigger('Добавить навык', 'skill', 'Добавить навык'))}
       <section class="panel">
         <div class="panel-head">
           <div>
@@ -7690,8 +7768,8 @@
     const spell = (state.character.spells || []).find(entry => entry.uid === uidValue);
     if (!spell) return;
     const info = spellCastingInfo(spell);
-    if (info.pool <= 0) {
-      showToast(`Пул заклинания «${spell.name}» — 0к6: проверьте Магию, навык и раны.`, 'info');
+    if (info.blocked || info.pool <= 0) {
+      showToast(info.blocked ? 'Навык «Чародейство» нельзя использовать по умолчанию — нужен рейтинг 1+.' : `Пул заклинания «${spell.name}» — 0к6: проверьте Магию, навык и раны.`, 'info');
       const select = document.getElementById('castSpellSelect');
       if (select) select.value = diceModalState.spell.uid;
       return;
@@ -7732,6 +7810,10 @@
     const info = spellCastingInfo(spell, d);
     if (info.magic <= 0) {
       showToast('Магия равна 0 — сначала задайте рейтинг Магии на вкладке «Персонаж».', 'info');
+      return;
+    }
+    if (info.blocked) {
+      showToast('Навык «Чародейство» нельзя использовать по умолчанию — нужен рейтинг 1+.', 'info');
       return;
     }
     if (info.pool <= 0) {

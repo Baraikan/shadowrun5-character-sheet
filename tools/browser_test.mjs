@@ -586,6 +586,77 @@ async function testFlow() {
   await sleep(120);
   await screenshot('96-overview-spells-panel.png');
 
+  // --- Untrained skills: defaulting (−1), specialization suppression and blocked rolls ---
+  const setSkillRatingInTable = async (name, value) => {
+    await evaluate(`(() => {
+      const row = [...document.querySelectorAll('#skillsBody tbody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === ${JSON.stringify(name)});
+      const input = row?.querySelector('input[data-key="rating"]');
+      if (!input) return;
+      input.value = ${JSON.stringify(String(value))};
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await sleep(140);
+  };
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills for defaulting');
+  await setSkillRatingInTable('Пистолеты', 0);
+  const untrainedSkillTable = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#skillsBody tbody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Пистолеты');
+    return { pool: row?.querySelector('.skill-pool strong')?.textContent.trim() || '', unit: row?.querySelector('.skill-pool small')?.textContent.trim() || '', note: row?.querySelector('.skill-default-note')?.textContent.replace(/\\s+/g, ' ').trim() || '', special: row?.querySelector('.skill-special')?.textContent.trim() || '' };
+  })()`);
+  check('Таблица навыков при нулевом рейтинге показывает проверку по умолчанию: 4 кубика, штраф −1 и без специализации', untrainedSkillTable.pool === '4' && untrainedSkillTable.unit === 'куб.' && untrainedSkillTable.note.includes('Штраф −1 за проверку по умолчанию') && untrainedSkillTable.special === '', JSON.stringify(untrainedSkillTable));
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview for defaulting');
+  const untrainedOverview = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Пистолеты');
+    const weapon = [...document.querySelectorAll('.overview-loadout-item')].find(node => node.querySelector('.overview-loadout-main strong')?.textContent.trim() === 'Арес Лайт Фаер 75');
+    const read = node => ({
+      action: node?.dataset.action || '', kind: node?.dataset.rollKind || '', pool: node?.dataset.rollPool || '', detail: node?.dataset.rollDetail || '', note: node?.dataset.rollNote || '',
+      displayed: (node?.querySelector('.overview-skill-pool strong') || node?.querySelector('.overview-weapon-pool strong'))?.textContent.trim() || '',
+      badge: node?.querySelector('.defaulting-badge')?.textContent.trim() || '',
+    });
+    return { row: read(row), weapon: read(weapon) };
+  })()`);
+  check('На обзоре отсутствие рейтинга даёт −1 и навыку, и атаке из пистолета, а специализация больше не добавляется', untrainedOverview.row.action === 'roll-pool' && untrainedOverview.row.kind === 'skill' && untrainedOverview.row.pool === '4' && untrainedOverview.row.displayed === '4' && untrainedOverview.row.badge === '−1' && untrainedOverview.row.detail === 'Ловкость 5 + рейтинг 0 − по умолчанию 1' && untrainedOverview.row.note.includes('штраф −1 уже учтён') && untrainedOverview.weapon.action === 'roll-pool' && untrainedOverview.weapon.kind === 'weapon' && untrainedOverview.weapon.pool === '4' && untrainedOverview.weapon.displayed === '4к6' && untrainedOverview.weapon.badge === '−1' && untrainedOverview.weapon.detail === 'Ловкость 5 + Пистолеты 0 − по умолчанию 1' && untrainedOverview.weapon.note.includes('по умолчанию уже учтён'), JSON.stringify(untrainedOverview));
+  await evaluate("[...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Пистолеты')?.scrollIntoView({ block: 'center' })");
+  await sleep(120);
+  await screenshot('97-overview-defaulting.png');
+  await evaluate(`(() => { const row = [...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Пистолеты'); window.__origRandom = Math.random; Math.random = () => 0.9; row.click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from untrained skill');
+  const untrainedSkillRoll = await readDiceContextModal();
+  check('Клик по навыку без рейтинга действительно бросает 4 кубика с учтённым штрафом по умолчанию', untrainedSkillRoll.context === 'Пистолеты' && untrainedSkillRoll.badge === 'Навык' && untrainedSkillRoll.pool === '4' && untrainedSkillRoll.dice.length === 4 && JSON.stringify(untrainedSkillRoll.stats) === JSON.stringify(['4', '0', '4']) && untrainedSkillRoll.detail === 'Ловкость 5 + рейтинг 0 − по умолчанию 1' && untrainedSkillRoll.note.includes('штраф −1 уже учтён'), JSON.stringify(untrainedSkillRoll));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'untrained skill roll closed');
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills for restoring rating');
+  await setSkillRatingInTable('Пистолеты', 4);
+  await setSkillRatingInTable('Чародейство', 0);
+  const nonDefaultableTable = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#skillsBody tbody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Чародейство');
+    return { pool: row?.querySelector('.skill-pool strong')?.textContent.trim() || '', unit: row?.querySelector('.skill-pool small')?.textContent.trim() || '', note: row?.querySelector('.skill-default-note')?.textContent.replace(/\\s+/g, ' ').trim() || '', special: row?.querySelector('.skill-special')?.textContent.trim() || '' };
+  })()`);
+  check('Навык, который нельзя применять по умолчанию, при нулевом рейтинге показывает запрет вместо пула', nonDefaultableTable.pool === '—' && nonDefaultableTable.unit === 'нельзя' && nonDefaultableTable.note.includes('Нельзя по умолчанию: нужен рейтинг') && nonDefaultableTable.special === '', JSON.stringify(nonDefaultableTable));
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview for blocked skill');
+  const nonDefaultableOverview = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Чародейство');
+    const spells = [...document.querySelectorAll('.overview-spell-item')];
+    return {
+      rowAction: row?.dataset.action || '', rowDisabled: Boolean(row?.disabled), rowDisplayed: row?.querySelector('.overview-skill-pool strong')?.textContent.trim() || '', rowUnit: row?.querySelector('.overview-skill-pool small')?.textContent.trim() || '', rowBadge: row?.querySelector('.defaulting-badge')?.textContent.trim() || '',
+      disabledSpells: spells.filter(spell => spell.disabled).length, spellCount: spells.length,
+      panelText: document.querySelector('.overview-spells-panel .panel-head p')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+    };
+  })()`);
+  check('Навык с запретом по умолчанию не бросается, а панель заклинаний блокируется без изученного Чародейства', nonDefaultableOverview.rowAction === '' && nonDefaultableOverview.rowDisabled && nonDefaultableOverview.rowDisplayed === '—' && nonDefaultableOverview.rowUnit === 'нельзя' && nonDefaultableOverview.rowBadge === '' && nonDefaultableOverview.spellCount === 4 && nonDefaultableOverview.disabledSpells === 4 && nonDefaultableOverview.panelText.includes('нужен навык «Чародейство» с рейтингом 1+') && nonDefaultableOverview.panelText.includes('по умолчанию он не используется'), JSON.stringify(nonDefaultableOverview));
+  await evaluate("[...document.querySelectorAll('.overview-skill-row')].find(node => node.querySelector('.overview-skill-name strong')?.textContent.trim() === 'Чародейство')?.scrollIntoView({ block: 'center' })");
+  await sleep(120);
+  await screenshot('98-overview-blocked-skill.png');
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills for restoring spellcasting');
+  await setSkillRatingInTable('Чародейство', 5);
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview after restoring ratings');
+
   await evaluate("([...document.querySelectorAll('.stat-tile-roll')].find(tile => tile.querySelector('.stat-label')?.textContent.trim() === 'Уклонение')).click()");
   await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from dodge');
   const dodgeRollModal = await readDiceContextModal();
@@ -2171,11 +2242,11 @@ async function testFlow() {
     const card = [...panel.querySelectorAll('.overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Аптечка');
     return { panel: Boolean(panel), heading: panel?.querySelector('h2')?.textContent.replace(/\\s+/g, ' ').trim() || '', cards: panel?.querySelectorAll('.overview-quick-item').length || 0, action: card?.dataset.action || '', kind: card?.dataset.rollKind || '', pool: card?.dataset.rollPool || '', label: card?.dataset.rollLabel || '', detail: card?.dataset.rollDetail || '', note: card?.dataset.rollNote || '', displayed: card?.querySelector('.overview-quick-pool strong')?.textContent.trim() || '', aria: card?.getAttribute('aria-label') || '' };
   })()`);
-  check('Аптечка вынесена на обзор как бросок: Логика 3 + Первая Помощь 0 + рейтинг 4 = 7к6', medkitQuick.panel && medkitQuick.heading.startsWith('Предметы под рукой') && medkitQuick.cards === 1 && medkitQuick.action === 'roll-pool' && medkitQuick.kind === 'item' && medkitQuick.pool === '7' && medkitQuick.label === 'Аптечка' && medkitQuick.detail === 'Логика 3 + Первая Помощь 0 + аптечка 4' && medkitQuick.note.includes('добавляет свой рейтинг к проверке Первой Помощи') && medkitQuick.displayed === '7к6' && medkitQuick.aria.includes('7к6'), JSON.stringify(medkitQuick));
+  check('Аптечка вынесена на обзор как бросок по умолчанию: Логика 3 + Первая Помощь 0 − 1 + рейтинг 4 = 6к6', medkitQuick.panel && medkitQuick.heading.startsWith('Предметы под рукой') && medkitQuick.cards === 1 && medkitQuick.action === 'roll-pool' && medkitQuick.kind === 'item' && medkitQuick.pool === '6' && medkitQuick.label === 'Аптечка' && medkitQuick.detail === 'Логика 3 + Первая Помощь 0 − по умолчанию 1 + аптечка 4' && medkitQuick.note.includes('добавляет свой рейтинг к проверке Первой Помощи') && medkitQuick.note.includes('штраф −1 уже учтён') && medkitQuick.displayed === '6к6' && medkitQuick.aria.includes('6к6'), JSON.stringify(medkitQuick));
   await evaluate(`(() => { const card = [...document.querySelectorAll('#overviewQuickItems .overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Аптечка'); window.__origRandom = Math.random; Math.random = () => 0.9; card.click(); Math.random = window.__origRandom; })()`);
   await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from medkit');
   const medkitQuickRoll = await readDiceContextModal();
-  check('Клик по аптечке сразу бросает 7 кубиков и показывает предметную проверку в броскомоде', medkitQuickRoll.context === 'Аптечка' && medkitQuickRoll.badge === 'Предмет' && medkitQuickRoll.contextKind === 'item' && medkitQuickRoll.pool === '7' && medkitQuickRoll.edge === false && medkitQuickRoll.dice.length === 7 && JSON.stringify(medkitQuickRoll.stats) === JSON.stringify(['7', '0', '7']) && medkitQuickRoll.detail === 'Логика 3 + Первая Помощь 0 + аптечка 4' && medkitQuickRoll.note.includes('рейтинг к проверке Первой Помощи'), JSON.stringify(medkitQuickRoll));
+  check('Клик по аптечке сразу бросает 6 кубиков с учтённым штрафом за отсутствие Первой Помощи', medkitQuickRoll.context === 'Аптечка' && medkitQuickRoll.badge === 'Предмет' && medkitQuickRoll.contextKind === 'item' && medkitQuickRoll.pool === '6' && medkitQuickRoll.edge === false && medkitQuickRoll.dice.length === 6 && JSON.stringify(medkitQuickRoll.stats) === JSON.stringify(['6', '0', '6']) && medkitQuickRoll.detail === 'Логика 3 + Первая Помощь 0 − по умолчанию 1 + аптечка 4' && medkitQuickRoll.note.includes('рейтинг к проверке Первой Помощи') && medkitQuickRoll.note.includes('штраф −1 уже учтён'), JSON.stringify(medkitQuickRoll));
   await screenshot('87-overview-quick-medkit.png');
   await click('.dice-modal .modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'medkit quick roll closed');
@@ -2203,11 +2274,11 @@ async function testFlow() {
     const byName = {};
     for (const card of cards) {
       const name = card.querySelector('.overview-quick-main strong')?.textContent.trim() || '';
-      byName[name] = { action: card.dataset.action || '', kind: card.dataset.rollKind || '', pool: card.dataset.rollPool || '', detail: card.dataset.rollDetail || '', note: card.dataset.rollNote || '', passive: card.classList.contains('is-passive'), button: card.tagName };
+      byName[name] = { action: card.dataset.action || '', kind: card.dataset.rollKind || '', pool: card.dataset.rollPool || '', detail: card.dataset.rollDetail || '', note: card.dataset.rollNote || '', displayed: card.querySelector('.overview-quick-pool strong')?.textContent.trim() || '', visibleDetail: card.querySelector('.overview-quick-pool small')?.textContent.replace(/\\s+/g, ' ').trim() || '', title: card.getAttribute('title') || '', aria: card.getAttribute('aria-label') || '', disabled: Boolean(card.disabled), passive: card.classList.contains('is-passive'), button: card.tagName };
     }
-    return { count: cards.length, rollable: cards.filter(card => card.dataset.action === 'roll-pool').length, passive: cards.filter(card => card.classList.contains('is-passive')).length, names: cards.map(card => card.querySelector('.overview-quick-main strong')?.textContent.trim()), byName };
+    return { count: cards.length, rollable: cards.filter(card => card.dataset.action === 'roll-pool').length, blocked: cards.filter(card => card.disabled).length, passive: cards.filter(card => card.classList.contains('is-passive')).length, names: cards.map(card => card.querySelector('.overview-quick-main strong')?.textContent.trim()), byName };
   })()`);
-  check('На обзоре виден весь медицинский набор и активные инструменты с готовыми пулами, а пассивные предметы — без кнопки броска', quickItemsAll.count === 8 && quickItemsAll.rollable === 7 && quickItemsAll.passive === 1 && quickItemsAll.byName['Пластырь-противоядие'].kind === 'item' && quickItemsAll.byName['Пластырь-противоядие'].pool === '11' && quickItemsAll.byName['Пластырь-противоядие'].detail === 'Тело 3 + Сила Воли 4 + рейтинг 4' && quickItemsAll.byName['Респиратор'].pool === '11' && quickItemsAll.byName['Травмо-пластырь'].pool === '3' && quickItemsAll.byName['Травмо-пластырь'].detail === 'Тело 3' && quickItemsAll.byName['Стим-пластырь'].passive === true && quickItemsAll.byName['Стим-пластырь'].button === 'DIV' && quickItemsAll.byName['Сканер жучков'].pool === '3' && quickItemsAll.byName['Сканер жучков'].note.includes('Предел проверки — рейтинг сканера 3') && quickItemsAll.byName['Копир ключ-карт'].pool === '3' && quickItemsAll.byName['Автоотмычка'].pool === '5' && quickItemsAll.byName['Автоотмычка'].note.includes('добавляется к пределу'), JSON.stringify(quickItemsAll));
+  check('На обзоре виден медицинский набор и инструменты: штрафы за отсутствие навыка учтены, а Замочник без рейтинга заблокирован', quickItemsAll.count === 8 && quickItemsAll.rollable === 6 && quickItemsAll.blocked === 1 && quickItemsAll.passive === 1 && quickItemsAll.byName['Пластырь-противоядие'].kind === 'item' && quickItemsAll.byName['Пластырь-противоядие'].pool === '11' && quickItemsAll.byName['Пластырь-противоядие'].detail === 'Тело 3 + Сила Воли 4 + рейтинг 4' && quickItemsAll.byName['Респиратор'].pool === '11' && quickItemsAll.byName['Травмо-пластырь'].pool === '3' && quickItemsAll.byName['Травмо-пластырь'].detail === 'Тело 3' && quickItemsAll.byName['Стим-пластырь'].passive === true && quickItemsAll.byName['Стим-пластырь'].button === 'DIV' && quickItemsAll.byName['Сканер жучков'].pool === '2' && quickItemsAll.byName['Сканер жучков'].detail === 'Логика 3 + Радиоэлектронная Война 0 − по умолчанию 1' && quickItemsAll.byName['Сканер жучков'].note.includes('Предел проверки — рейтинг сканера 3') && quickItemsAll.byName['Сканер жучков'].note.includes('штраф −1 уже учтён') && quickItemsAll.byName['Копир ключ-карт'].pool === '2' && quickItemsAll.byName['Копир ключ-карт'].detail === 'Логика 3 + Железо 0 − по умолчанию 1' && quickItemsAll.byName['Автоотмычка'].pool === '' && quickItemsAll.byName['Автоотмычка'].action === '' && quickItemsAll.byName['Автоотмычка'].disabled === true && quickItemsAll.byName['Автоотмычка'].displayed === '—' && quickItemsAll.byName['Автоотмычка'].visibleDetail === 'Ловкость 5 + Замочник 0 — нельзя по умолчанию' && quickItemsAll.byName['Автоотмычка'].title.includes('Нельзя по умолчанию') && quickItemsAll.byName['Автоотмычка'].aria.includes('Нельзя применить «Автоотмычка» без навыка'), JSON.stringify(quickItemsAll));
   await evaluate("document.getElementById('overviewQuickItems')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('88-overview-quick-items.png');
