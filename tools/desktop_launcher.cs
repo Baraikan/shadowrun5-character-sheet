@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -28,6 +29,9 @@ namespace ShadowrunSheetLauncher
         private static volatile string stagedUpdatePath = "";
         private static volatile string stagedUpdateVersion = "";
         private static Mutex singleInstanceMutex;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetHandleInformation(IntPtr hObject, int dwMask, int dwFlags);
 
         private static void Log(string message)
         {
@@ -82,6 +86,9 @@ namespace ShadowrunSheetLauncher
                 LoadAssets();
 
                 listener = new TcpListener(IPAddress.Loopback, Port);
+                // Не передаём слушающий сокет дочерним установщику и новой версии:
+                // иначе унаследованный LISTEN-сокет занял бы порт после перезапуска.
+                try { SetHandleInformation(listener.Server.Handle, 1, 0); } catch { }
                 // После самообновления старые HTTP-соединения ещё могут быть в TIME_WAIT.
                 // Единственный экземпляр защищён именованным мьютексом, поэтому можно
                 // безопасно переиспользовать локальный порт для нового запуска.
@@ -650,7 +657,7 @@ namespace ShadowrunSheetLauncher
                 start.FileName = staged;
                 start.Arguments = "--apply-update \"" + currentExe.Replace("\"", "\\\"") + "\" " + currentPid.ToString();
                 start.WorkingDirectory = Path.GetDirectoryName(staged);
-                start.UseShellExecute = false;
+                start.UseShellExecute = true;
                 Process helper = Process.Start(start);
                 if (helper == null) throw new InvalidOperationException("Не удалось запустить установщик обновления");
                 WriteHttpResponse(stream, 200, contentType, Encoding.UTF8.GetBytes("{\"ok\":true,\"restarting\":true}"));
@@ -766,7 +773,7 @@ namespace ShadowrunSheetLauncher
                 ProcessStartInfo start = new ProcessStartInfo();
                 start.FileName = targetPath;
                 start.WorkingDirectory = Path.GetDirectoryName(targetPath);
-                start.UseShellExecute = false;
+                start.UseShellExecute = true;
                 Process.Start(start);
                 return 0;
             }
