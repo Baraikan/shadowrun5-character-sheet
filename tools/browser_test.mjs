@@ -481,6 +481,32 @@ async function testFlow() {
   const memoryRow = rollRow('Память');
   check('На обзоре кликабельны все навыки, оружие, защита, инициатива, самоконтроль и память — с подсказкой', overviewRollEntries.help.includes('Кубики по клику') && overviewRollEntries.skillRolls === overviewRollEntries.allSkills && overviewRollEntries.allSkills === 13 && dodgeTile?.action === 'roll-pool' && soakTile?.action === 'roll-pool' && initiativeTile?.action === 'roll-pool' && dodgeTile.kind === 'defense' && soakTile.kind === 'defense' && dodgeTile.pool === dodgeTile.value && soakTile.pool === soakTile.value && initiativeTile.mode === 'initiative' && Number(initiativeTile.base) > 0 && Number(initiativeTile.pool) > 0 && composureRow?.action === 'roll-pool' && memoryRow?.action === 'roll-pool' && parseInt(composureRow.value, 10) === Number(composureRow.pool) && parseInt(memoryRow.value, 10) === Number(memoryRow.pool), JSON.stringify(overviewRollEntries));
 
+  const overviewAttributeRolls = await evaluate(`(() => {
+    const items = [...document.querySelectorAll('.overview-attribute-item')];
+    return {
+      count: items.length,
+      help: document.querySelector('.overview-roll-help')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      entries: Object.fromEntries(items.map(item => {
+        const name = item.querySelector('.overview-attribute-name')?.textContent.trim() || '';
+        return [name, {
+          action: item.dataset.action || '', kind: item.dataset.rollKind || '', pool: item.dataset.rollPool || '', label: item.dataset.rollLabel || '',
+          detail: item.dataset.rollDetail || '', note: item.dataset.rollNote || '',
+          displayed: item.querySelector('.overview-attribute-value')?.textContent.replace(/\\s+/g, '').trim() || '',
+          aria: item.getAttribute('aria-label') || '',
+        }];
+      })),
+    };
+  })()`);
+  const attrRoll = name => overviewAttributeRolls.entries[name] || {};
+  check('На обзоре есть чистые броски всех восьми характеристик с итоговыми значениями и бонусом Реакции', overviewAttributeRolls.count === 8 && overviewAttributeRolls.help.includes('характеристику') && attrRoll('Тело').pool === '3' && attrRoll('Ловкость').pool === '5' && attrRoll('Реакция').pool === '5' && attrRoll('Сила').pool === '3' && attrRoll('Сила Воли').pool === '4' && attrRoll('Логика').pool === '3' && attrRoll('Интуиция').pool === '4' && attrRoll('Харизма').pool === '4' && Object.values(overviewAttributeRolls.entries).every(entry => entry.action === 'roll-pool' && entry.kind === 'attribute' && entry.label && entry.displayed === entry.pool + 'к6' && entry.note.includes('без навыка') && entry.note.includes('ситуативных') && entry.aria.includes(entry.pool + 'к6')) && attrRoll('Реакция').detail === 'Реакция 5 (база 4 + бонус 1)' && attrRoll('Ловкость').detail === 'Ловкость 5' && attrRoll('Тело').displayed === '3к6', JSON.stringify(overviewAttributeRolls));
+  await evaluate(`(() => { const item = [...document.querySelectorAll('.overview-attribute-item')].find(node => node.querySelector('.overview-attribute-name')?.textContent.trim() === 'Ловкость'); window.__origRandom = Math.random; Math.random = () => 0.9; item.click(); Math.random = window.__origRandom; })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from pure attribute');
+  const attributeRollModal = await readDiceContextModal();
+  check('Клик по характеристике «Ловкость» сразу бросает 5 кубиков без навыка и показывает бейдж «Характеристика»', attributeRollModal.context === 'Ловкость' && attributeRollModal.badge === 'Характеристика' && attributeRollModal.contextKind === 'attribute' && attributeRollModal.pool === '5' && attributeRollModal.edge === false && attributeRollModal.dice.length === 5 && JSON.stringify(attributeRollModal.stats) === JSON.stringify(['5', '0', '5']) && attributeRollModal.detail === 'Ловкость 5' && attributeRollModal.note.includes('без навыка') && attributeRollModal.note.includes('ситуативных'), JSON.stringify(attributeRollModal));
+  await screenshot('94-overview-attribute-roll.png');
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'context pure attribute roll closed');
+
   await evaluate("([...document.querySelectorAll('.stat-tile-roll')].find(tile => tile.querySelector('.stat-label')?.textContent.trim() === 'Уклонение')).click()");
   await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from dodge');
   const dodgeRollModal = await readDiceContextModal();
@@ -1645,6 +1671,8 @@ async function testFlow() {
       physical: physical?.querySelector('.track-penalty')?.textContent.replace(/\\s+/g, ' ').trim() || '',
       stun: stun?.querySelector('.track-penalty')?.textContent.replace(/\\s+/g, ' ').trim() || '',
       footer: document.querySelector('.condition-foot')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      reactionAttrPool: document.querySelector('.overview-attribute-item[data-roll-label="Реакция"]')?.dataset.rollPool || '',
+      reactionAttrDetail: document.querySelector('.overview-attribute-item[data-roll-label="Реакция"]')?.dataset.rollDetail || '',
     };
   })()`);
   check('Под счётчиками урона подписано, сколько даёт штраф', physicalWound.physical.includes('−2') && physicalWound.stun.includes('0') && physicalWound.footer.includes('Итоговый штраф') && physicalWound.footer.includes('−2'), JSON.stringify(physicalWound));
@@ -1657,6 +1685,7 @@ async function testFlow() {
     return { soak: parseInt(soak?.querySelector('.stat-value')?.textContent.trim(), 10), composure: parseInt(row('Самоконтроль')?.textContent.trim(), 10), memory: parseInt(row('Память')?.textContent.trim(), 10) };
   })()`);
   check('Штраф от ран уменьшает сопротивление урону, самоконтроль и память', baseDefensive.soak === woundedDefensive.soak + 2 && baseDefensive.composure === woundedDefensive.composure + 2 && baseDefensive.memory === woundedDefensive.memory + 2, JSON.stringify({ base: baseDefensive, wounded: woundedDefensive }));
+  check('Штраф от ран уменьшает и пул чистой характеристики вместе с маской Реакции', overviewAttributeRolls.entries['Реакция'].pool === '5' && physicalWound.reactionAttrPool === '3' && physicalWound.reactionAttrDetail === 'Реакция 5 (база 4 + бонус 1) − раны 2', JSON.stringify({ attr: overviewAttributeRolls.entries['Реакция'], woundedPool: physicalWound.reactionAttrPool, detail: physicalWound.reactionAttrDetail }));
   await screenshot('26-wounds.png');
   await click('#mainNav [data-nav="skills"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills for wounds');

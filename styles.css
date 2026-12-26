@@ -8767,3 +8767,103 @@ textarea::placeholder {
     display: none;
   }
 }
+
+/* Overview: pure attribute checks, without skill or situational modifiers. */
+@media screen {
+  .overview-attributes-panel .panel-body {
+    padding-top: 15px;
+  }
+
+  .overview-attribute-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .overview-attribute-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 2px 6px;
+    min-width: 0;
+    padding: 9px 10px;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    appearance: none;
+    background: rgba(var(--wash-rgb), 0.027);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+
+  .overview-attribute-item:hover {
+    background: rgba(var(--wash-rgb), 0.05);
+    border-color: var(--line-strong);
+  }
+
+  .overview-attribute-item:hover .overview-roll-mark {
+    color: var(--acid);
+  }
+
+  .overview-attribute-name {
+    grid-column: 1 / -1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .overview-attribute-value {
+    display: flex;
+    align-items: baseline;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .overview-attribute-value strong {
+    color: var(--acid);
+    font-family: var(--display);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .overview-attribute-value small {
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 10px;
+  }
+
+  .overview-attribute-item .overview-roll-mark {
+    align-self: end;
+  }
+}
+
+@media screen and (max-width: 1200px) {
+  .overview-attribute-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .overview-attribute-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  .overview-attribute-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .overview-attribute-item {
+    width: 100%;
+    text-align: left;
+    appearance: none;
+  }
+}

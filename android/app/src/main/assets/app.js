@@ -3969,7 +3969,7 @@
   }
 
   function overviewRollHelpHtml() {
-    return `<div class="overview-roll-help">${icon('dice')}<span><strong>Кубики по клику.</strong> Нажмите на навык, оружие, инициативу, уклонение, сопротивление урону, самоконтроль или память — кубики бросятся сразу.</span></div>`;
+    return `<div class="overview-roll-help">${icon('dice')}<span><strong>Кубики по клику.</strong> Нажмите на характеристику, навык, оружие, инициативу, уклонение, сопротивление урону, самоконтроль или память — кубики бросятся сразу.</span></div>`;
   }
 
   function rollableStatTileHtml({ label, valueHtml, noteHtml, pool, detail, kind = 'defense', mode = 'pool', base = '', extraClass = '', ariaLabel = '' }) {
@@ -3979,6 +3979,35 @@
       <span class="stat-value">${valueHtml}</span>
       <span class="stat-note">${noteHtml}</span>
     </button>`;
+  }
+
+  function overviewAttributesHtml(d = getDerived()) {
+    const ch = state.character;
+    const wound = num(d.woundPenalty, 0);
+    const tiles = ATTRS.map(attr => {
+      const label = ATTR_LABELS[attr];
+      const total = num(d.attrs[attr], 0);
+      const base = num(ch.attributes[attr], 0);
+      const bonus = total - base;
+      const pool = Math.max(0, total - wound);
+      const bonusNote = bonus > 0 ? `база ${fmt(base)} + бонус ${fmt(bonus)}` : bonus < 0 ? `база ${fmt(base)} − ${fmt(Math.abs(bonus))}` : '';
+      const detail = `${label} ${fmt(total)}${bonusNote ? ` (${bonusNote})` : ''}${wound ? ` − раны ${fmt(wound)}` : ''}`;
+      const note = wound
+        ? 'Чистая характеристика: без навыка и ситуативных модификаторов; штраф от ран учтён.'
+        : 'Чистая характеристика: без навыка и ситуативных модификаторов.';
+      return `<button class="overview-attribute-item" type="button" ${overviewRollAttrs({ pool, label, detail, note, kind: 'attribute' })} aria-label="${esc(`Бросить характеристику «${label}»: ${fmt(pool)}к6`)}" title="${esc(`Бросить характеристику ${label}: ${fmt(pool)}к6`)}">
+        <span class="overview-attribute-name">${esc(label)}</span>
+        <span class="overview-attribute-value"><strong>${fmt(pool)}</strong><small>к6</small></span>
+        <span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span>
+      </button>`;
+    }).join('');
+    return `<section class="panel overview-attributes-panel mt-16" aria-label="Чистые характеристики">
+      <div class="panel-head">
+        <div><h2>Характеристики <span class="badge">${ATTRS.length}</span></h2><p>Чистый бросок атрибута, без навыка. Итог включает бонусы и штраф от ран; ситуативные модификаторы добавляются вручную.</p></div>
+        <button class="btn btn-sm" type="button" data-nav="character" data-jump="attributes">${icon('character')} К атрибутам</button>
+      </div>
+      <div class="panel-body"><div class="overview-attribute-grid">${tiles}</div></div>
+    </section>`;
   }
 
   function quickItemSkillData(skillName, character = state.character) {
@@ -4222,6 +4251,7 @@
           <div class="stat-note">Осталось из ${fmt(d.edgeMax)} · использовано ${fmt(d.edgeUsed)}</div>
         </div>
       </div>
+      ${overviewAttributesHtml(d)}
       <div class="grid grid-main-side mt-16">
         <section class="panel">
           <div class="panel-head">
@@ -7465,7 +7495,7 @@
   function diceContextHtml(s) {
     const c = s.context;
     if (!c) return '';
-    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет' };
+    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет', attribute: 'Характеристика' };
     return `<div class="dice-context" data-dice-context="${esc(c.kind || 'pool')}">
       <div class="dice-context-copy">
         <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : 'Бросок с обзора'}</span>
