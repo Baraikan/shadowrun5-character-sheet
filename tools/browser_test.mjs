@@ -177,12 +177,12 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('Все 14 разделов навигации на месте', initial.nav === 14, `получено ${initial.nav}`);
+  check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
   check('Все метатипы, метаварианты, метаразумные и оборотни загружены', initial.data.metatypes === 36, `получено ${initial.data.metatypes}`);
   const navLabels = await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].map(item => item.textContent.trim())");
-  check('Добавлены вкладки «Знания» и «Матрица»', navLabels.includes('Знания') && navLabels.includes('Матрица'), JSON.stringify(navLabels));
+  check('Добавлены вкладки «Знания», «Матрица» и «Ширма мастера»', navLabels.includes('Знания') && navLabels.includes('Матрица') && navLabels.includes('Ширма мастера'), JSON.stringify(navLabels));
   const themeDefault = await evaluate(`(() => {
     const toggle = document.getElementById('themeToggle');
     const options = [...document.querySelectorAll('.theme-option')];
@@ -206,6 +206,86 @@ async function testFlow() {
   await sleep(100);
   const darkBack = await evaluate("({ theme: document.documentElement.dataset.theme, stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.theme, bg: getComputedStyle(document.body).backgroundColor, label: document.getElementById('themeToggle').getAttribute('aria-label') })");
   check('Кнопка в шапке возвращает тёмную тему', darkBack.theme === 'dark' && darkBack.stored === 'dark' && darkBack.bg === 'rgb(11, 16, 20)' && darkBack.label.includes('светлую'), JSON.stringify(darkBack));
+
+  // --- GM screen: official Shadowrun 5 reference tables as a separate tab ---
+  await click('#mainNav [data-nav="gmscreen"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера'", 'GM screen view');
+  const gmInitial = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('#gmScreenResults .gm-card')];
+    const tabs = [...document.querySelectorAll('.gm-category-tab')];
+    const cheat = [...document.querySelectorAll('.gm-cheat-item')];
+    const bodyText = document.getElementById('gmScreenResults')?.textContent || '';
+    const sourceOf = id => document.querySelector('#gmScreenResults [data-gm-card="' + id + '"] .gm-card-source')?.textContent.trim() || '';
+    const rangeText = document.querySelector('#gmScreenResults [data-gm-card="ranges"]')?.textContent.replace(/\\s+/g, ' ') || '';
+    const actionsText = document.querySelector('#gmScreenResults [data-gm-card="combat-actions"]')?.textContent.replace(/\\s+/g, ' ') || '';
+    const matrixText = document.querySelector('#gmScreenResults [data-gm-card="matrix-actions"]')?.textContent.replace(/\\s+/g, ' ') || '';
+    return {
+      activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '',
+      group: [...document.querySelectorAll('#mainNav .nav-label')].some(node => node.textContent.trim() === 'Мастеру'),
+      cards: cards.length, open: cards.filter(card => card.open).length,
+      tabs: tabs.map(tab => tab.textContent.replace(/\\s+/g, ' ').trim()),
+      activeCategory: tabs.find(tab => tab.classList.contains('is-active'))?.dataset.tab || '',
+      cheat: cheat.length,
+      sources: cards.filter(card => card.querySelector('.gm-card-source')?.textContent.trim()).length,
+      hasRanges: rangeText.includes('Штурмовая винтовка') && rangeText.includes('26–150') && rangeText.includes('Метательные гранаты'),
+      hasActions: actionsText.includes('Уворот') && actionsText.includes('Прицельный выстрел') && actionsText.includes('Изгнание духа'),
+      hasMatrix: matrixText.includes('Брутфорс') && matrixText.includes('Удалить резонансную сигнатуру'),
+      hasRewards: bodyText.includes('3 000¥') && bodyText.includes('Хладнокровные ублюдки'),
+      hasAura: bodyText.includes('биовэра и бетавэр-киберимплантов'),
+      sourceSample: [sourceOf('success-thresholds'), sourceOf('ranges')],
+    };
+  })()`);
+  check('Новая вкладка «Ширма мастера» открывается из группы «Мастеру» и содержит 22 раздела официальной ширмы', gmInitial.activeTab === 'gmscreen' && gmInitial.group && gmInitial.cards === 22 && gmInitial.open === 22 && gmInitial.sources === 22 && gmInitial.tabs.join('|') === 'Все 22|Проверки 4|Бой 8|Социум 7|Матрица 2|Оплата 1' && gmInitial.activeCategory === 'all' && gmInitial.cheat === 6 && gmInitial.hasRanges && gmInitial.hasActions && gmInitial.hasMatrix && gmInitial.hasRewards && gmInitial.hasAura && gmInitial.sourceSample[0] === 'ОКП, с. 47' && gmInitial.sourceSample[1] === 'ОКП, с. 197', JSON.stringify(gmInitial));
+  await screenshot('91-gm-screen.png');
+  const gmCollapse = await evaluate(`(() => {
+    const card = document.querySelector('#gmScreenResults [data-gm-card="success-thresholds"]');
+    const summary = card?.querySelector('summary');
+    const before = Boolean(card?.open);
+    summary?.click();
+    const after = Boolean(card?.open);
+    summary?.click();
+    return { before, after, reopened: Boolean(card?.open) };
+  })()`);
+  check('Карточки ширмы сворачиваются и разворачиваются', gmCollapse.before && !gmCollapse.after && gmCollapse.reopened, JSON.stringify(gmCollapse));
+  await click('.gm-category-tab[data-tab="matrix"]');
+  await sleep(100);
+  const gmMatrixFilter = await evaluate(`(() => ({
+    active: document.querySelector('.gm-category-tab.is-active')?.dataset.tab || '',
+    pressed: [...document.querySelectorAll('.gm-category-tab')].filter(tab => tab.getAttribute('aria-pressed') === 'true').map(tab => tab.dataset.tab),
+    titles: [...document.querySelectorAll('#gmScreenResults .gm-card-title')].map(node => node.textContent.trim()),
+    count: document.querySelectorAll('#gmScreenResults .gm-card').length,
+  }))()`);
+  check('Фильтр категории «Матрица» оставляет только матричные действия и шум Матрицы', gmMatrixFilter.active === 'matrix' && gmMatrixFilter.pressed.join(',') === 'matrix' && gmMatrixFilter.count === 2 && gmMatrixFilter.titles.includes('Матричные действия') && gmMatrixFilter.titles.includes('Шум и использование Матрицы'), JSON.stringify(gmMatrixFilter));
+  await setValue('#gmSearch', 'Брутфорс');
+  await sleep(100);
+  const gmSearch = await evaluate(`(() => ({
+    count: document.querySelectorAll('#gmScreenResults .gm-card').length,
+    titles: [...document.querySelectorAll('#gmScreenResults .gm-card-title')].map(node => node.textContent.trim()),
+    query: document.getElementById('gmSearch')?.value || '',
+    source: document.querySelector('#gmScreenResults [data-gm-card="matrix-actions"] .gm-card-source')?.textContent.trim() || '',
+  }))()`);
+  check('Поиск по ширме находит «Брутфорс» внутри матричных действий', gmSearch.count === 1 && gmSearch.titles[0] === 'Матричные действия' && gmSearch.query === 'Брутфорс' && gmSearch.source === 'ОКП, с. 172', JSON.stringify(gmSearch));
+  await screenshot('92-gm-screen-search.png');
+  await setValue('#gmSearch', 'нет-такой-таблицы-в-ширме');
+  await sleep(80);
+  const gmEmptySearch = await evaluate(`({ count: document.querySelectorAll('#gmScreenResults .gm-card').length, empty: Boolean(document.querySelector('#gmScreenResults .empty-state')), active: document.querySelector('.gm-category-tab.is-active')?.dataset.tab || '' })`);
+  check('Пустой поиск по ширме показывает понятное сообщение и сохраняет выбранную категорию', gmEmptySearch.count === 0 && gmEmptySearch.empty && gmEmptySearch.active === 'matrix', JSON.stringify(gmEmptySearch));
+  await setValue('#gmSearch', 'Брутфорс');
+  await sleep(80);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера' && !!document.getElementById('gmSearch')", 'GM screen after reload');
+  const gmPersisted = await evaluate(`({
+    query: document.getElementById('gmSearch')?.value || '',
+    active: document.querySelector('.gm-category-tab.is-active')?.dataset.tab || '',
+    count: document.querySelectorAll('#gmScreenResults .gm-card').length,
+    title: document.querySelector('#gmScreenResults .gm-card-title')?.textContent.trim() || '',
+  })`);
+  check('Категория и поисковый запрос ширмы сохраняются после перезагрузки', gmPersisted.query === 'Брутфорс' && gmPersisted.active === 'matrix' && gmPersisted.count === 1 && gmPersisted.title === 'Матричные действия', JSON.stringify(gmPersisted));
+  await setValue('#gmSearch', '');
+  await click('.gm-category-tab[data-tab="all"]');
+  await sleep(100);
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview after GM screen');
   const catalogIntegrity = await evaluate(`(() => {
     const lists = ['weapons','armor','augments','vehicles','spells','powers','qualities','weaponMods','armorMods','gearMisc','cyberdecks','lifestyles','lifestyleUpgrades','metatypes','skills','skillGroups'];
     const ids = lists.flatMap(name => (SR_DATA[name] || []).map(item => item.id));
@@ -785,7 +865,7 @@ async function testFlow() {
       navItems: document.querySelectorAll('#mainNav .nav-item').length,
     };
   })()`);
-  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.navItems === 14, JSON.stringify(creationMethods));
+  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.navItems === 15, JSON.stringify(creationMethods));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
   await screenshot('43-new-sheet-methods.png');
   await click('input[name="newCharacterMethod"][value="sum10"]');
@@ -2340,6 +2420,26 @@ async function testFlow() {
   const mobileLibraryOverflow = await evaluate("document.documentElement.scrollWidth - window.innerWidth");
   check('Библиотека на телефоне не ломает страницу', mobileLibraryOverflow <= 1, `переполнение ${mobileLibraryOverflow}px`);
   await screenshot('11-mobile-library.png');
+  await evaluate("document.querySelector('#mainNav [data-nav=\"gmscreen\"]').click()");
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера'", 'mobile GM screen');
+  const mobileGmScreen = await evaluate(`(() => {
+    const grid = document.querySelector('.gm-screen-grid');
+    const cards = [...document.querySelectorAll('#gmScreenResults .gm-card')];
+    const first = cards[0];
+    const search = document.getElementById('gmSearch');
+    const strip = document.querySelector('.gm-cheat-strip');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      gridColumns: (getComputedStyle(grid)?.gridTemplateColumns || '').split(' ').filter(Boolean).length,
+      cards: cards.length, width: Math.round(first?.getBoundingClientRect().width || 0), viewport: window.innerWidth,
+      cardOpen: Boolean(first?.open), title: first?.querySelector('.gm-card-title')?.textContent.trim() || '',
+      searchVisible: Boolean(search) && search.getBoundingClientRect().width > 200,
+      stripColumns: (getComputedStyle(strip)?.gridTemplateColumns || '').split(' ').filter(Boolean).length,
+      tableScrolls: [...document.querySelectorAll('.gm-table-wrap')].some(wrap => wrap.scrollWidth > wrap.clientWidth + 1),
+    };
+  })()`);
+  check('На телефоне ширма мастера складывается в одну колонку, не ломает страницу и даёт таблицам собственный горизонтальный скролл', mobileGmScreen.overflow <= 1 && mobileGmScreen.gridColumns === 1 && mobileGmScreen.cards === 22 && mobileGmScreen.width > 270 && mobileGmScreen.width < mobileGmScreen.viewport && mobileGmScreen.cardOpen && mobileGmScreen.title === 'Пороги проверок успеха' && mobileGmScreen.searchVisible && mobileGmScreen.stripColumns === 2 && mobileGmScreen.tableScrolls, JSON.stringify(mobileGmScreen));
+  await screenshot('93-mobile-gm-screen.png');
   await evaluate("document.querySelector('#mainNav [data-nav=\"overview\"]').click()");
   await waitFor("!!document.querySelector('.hero h1')", 'mobile overview return');
   await evaluate("document.getElementById('menuToggle').click()");
