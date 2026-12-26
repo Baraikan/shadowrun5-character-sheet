@@ -24,6 +24,7 @@ namespace ShadowrunSheetLauncher
         private static readonly string debugLogPath = Environment.GetEnvironmentVariable("SR5_DEBUG_LOG");
         private static readonly object updateSync = new object();
         private static string activeBrowserProfile = "";
+        private static string activeStorageDir = "";
         private static volatile string stagedUpdatePath = "";
         private static volatile string stagedUpdateVersion = "";
 
@@ -67,6 +68,7 @@ namespace ShadowrunSheetLauncher
                 string profile = Path.Combine(storage, "browser-profile-" + browserKey);
                 Directory.CreateDirectory(profile);
                 activeBrowserProfile = profile;
+                activeStorageDir = storage;
 
                 LoadAssets();
 
@@ -431,6 +433,17 @@ namespace ShadowrunSheetLauncher
 
         private static string ResolveUpdateDir()
         {
+            string storage = activeStorageDir;
+            if (!String.IsNullOrEmpty(storage))
+            {
+                try
+                {
+                    string candidate = Path.Combine(storage, "updates");
+                    Directory.CreateDirectory(candidate);
+                    return candidate;
+                }
+                catch { }
+            }
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!String.IsNullOrEmpty(local))
             {
