@@ -197,12 +197,14 @@ namespace ShadowrunSheetLauncher
             byte[] script = LoadAsset("app.js");
             byte[] catalog = LoadAsset("catalog.js");
             byte[] lifeModules = LoadAsset("life-modules.js");
+            byte[] autoBonuses = LoadAsset("auto-bonuses.js");
             Assets["/"] = index;
             Assets["/index.html"] = index;
             Assets["/styles.css"] = styles;
             Assets["/app.js"] = script;
             Assets["/data/catalog.js"] = catalog;
             Assets["/data/life-modules.js"] = lifeModules;
+            Assets["/data/auto-bonuses.js"] = autoBonuses;
         }
 
         private static void ServerLoop()

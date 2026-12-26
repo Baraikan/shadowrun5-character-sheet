@@ -352,6 +352,27 @@ async function testFlow() {
   const primaryButtonColor = await evaluate("getComputedStyle(document.querySelector('.demo-banner .btn-primary')).backgroundColor");
   check('Основная кнопка использует латунный акцент новой темы', primaryButtonColor === 'rgb(216, 166, 83)', primaryButtonColor);
 
+  // --- Automatic bonuses from augments and adept powers ---
+  const initialAutoBonuses = await evaluate(`(() => {
+    const panel = document.getElementById('overviewBonuses');
+    const rows = [...document.querySelectorAll('#overviewBonuses .bonus-row')];
+    const dodge = [...document.querySelectorAll('.stat-tile')].find(tile => tile.querySelector('.stat-label')?.textContent.trim() === 'Уклонение');
+    return {
+      rules: Array.isArray(window.SR5_AUTO_BONUS_RULES) ? window.SR5_AUTO_BONUS_RULES.length : 0,
+      panel: Boolean(panel), heading: panel?.querySelector('h2')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      rows: rows.map(row => ({ kind: row.dataset.bonusKind || '', target: row.dataset.bonusTarget || '', value: row.dataset.bonusValue || '', effect: row.querySelector('.bonus-effect')?.textContent.replace(/\\s+/g, ' ').trim() || '', source: row.querySelector('.bonus-source-name')?.textContent.trim() || '', detail: row.querySelector('.bonus-source small')?.textContent.replace(/\\s+/g, ' ').trim() || '' })),
+      warning: Boolean(panel?.querySelector('.bonus-warning')),
+      dodgeValue: dodge?.querySelector('.stat-value')?.textContent.trim() || '', dodgeNote: dodge?.querySelector('.stat-note')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+    };
+  })()`);
+  const reactionBonusRow = initialAutoBonuses.rows.find(row => row.target === 'attr:reaction');
+  const dodgeBonusRow = initialAutoBonuses.rows.find(row => row.target === 'dodge');
+  check('Обзор показывает источник автоматических бонусов: Реакция +1 от усилителей реакции и Уклонение +2 от Боевого чутья', initialAutoBonuses.rules >= 25 && initialAutoBonuses.panel && initialAutoBonuses.heading.startsWith('Бонусы и источники 2') && initialAutoBonuses.rows.length === 2 && !initialAutoBonuses.warning && reactionBonusRow?.kind === 'augment' && reactionBonusRow.value === '1' && reactionBonusRow.effect === 'Реакция +1' && reactionBonusRow.source === 'Усилители реакции' && reactionBonusRow.detail === 'Кибервэр · рейтинг 1' && dodgeBonusRow?.kind === 'power' && dodgeBonusRow.value === '2' && dodgeBonusRow.effect === 'Уклонение +2к6' && dodgeBonusRow.source === 'Боевое Чутьё' && dodgeBonusRow.detail === 'Сила адепта · уровень 2' && initialAutoBonuses.dodgeValue === '11' && initialAutoBonuses.dodgeNote.includes('Боевое Чутьё +2к6'), JSON.stringify(initialAutoBonuses));
+  await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
+  await sleep(160);
+  await screenshot('99-overview-bonuses.png');
+  await evaluate('window.scrollTo(0, 0)');
+
   // --- Dice roller ---
   check('В левой панели есть кнопка броска кубиков', await evaluate("Boolean(document.querySelector('.sidebar-dice [data-action=\"open-dice\"]'))"));
   await click('.sidebar-dice [data-action="open-dice"]');
@@ -835,6 +856,12 @@ async function testFlow() {
   const reactionAug = augmentAfter.character.augments.find(entry => entry.name.includes('Усилители реакции'));
   const essenceAfterRating = await evaluate(`document.querySelector('#mainContent .summary-box strong').textContent.replace(/\\s+/g, ' ').trim()`);
   check('Уровень импланта меняет его Сущность', augmentResult.ok && reactionAug.rating === 2 && Math.abs(reactionAug.unitEssence - 0.6) < 0.0001 && essenceAfterRating.startsWith('5,20'), `unitEssence=${reactionAug?.unitEssence}, essence=${essenceAfterRating}`);
+  const reactionAutoChip = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.includes('Усилители реакции'));
+    const chip = card?.querySelector('.auto-bonus-chip');
+    return { text: chip?.textContent.replace(/\\s+/g, ' ').trim() || '', title: chip?.getAttribute('title') || '' };
+  })()`);
+  check('Смена рейтинга «Усилителей реакции» сразу пересчитывает и подпись авто-бонуса: Реакция +2', reactionAutoChip.text === 'Реакция +2' && reactionAutoChip.title.includes('Усилители реакции'), JSON.stringify(reactionAutoChip));
   const gradeResult = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('#mainContent .item-card')];
     const card = cards.find(item => item.querySelector('.item-title')?.textContent.includes('Усилители реакции'));
@@ -861,6 +888,12 @@ async function testFlow() {
   const magicAfter = await stored();
   check('Заклинание добавляется из пикера', magicAfter.character.spells.length === 5 && magicAfter.character.spells.some(entry => entry.name === 'Нокаут'), `заклинаний ${magicAfter.character.spells.length}`);
   check('Очки силы адепта считаются по уровням', /^2\s*\/\s*5$/.test(magicBefore), `получено ${magicBefore}`);
+  const combatSenseAutoChip = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#mainContent .line-item')].find(item => item.querySelector('.line-item-title')?.textContent.trim() === 'Боевое Чутьё');
+    const chip = row?.querySelector('.auto-bonus-chip');
+    return { text: chip?.textContent.replace(/\\s+/g, ' ').trim() || '', title: chip?.getAttribute('title') || '' };
+  })()`);
+  check('У силы адепта «Боевое Чутьё» видно, что она автоматически даёт Уклонение +2к6', combatSenseAutoChip.text === 'Уклонение +2к6' && combatSenseAutoChip.title.includes('Боевое Чутьё'), JSON.stringify(combatSenseAutoChip));
 
   // --- Track boxes and reload persistence ---
   await click('#mainNav [data-nav="overview"]');
@@ -1789,6 +1822,12 @@ async function testFlow() {
     return { text: limit?.textContent.replace(/\\s+/g, ' ').trim() || '', title: limit?.getAttribute('title') || '', note: note?.textContent.replace(/\\s+/g, ' ').trim() || '' };
   })()`);
   check('В атрибутах в скобках показан предел с учётом имплантов', attributeCap.text.includes('2–7') && attributeCap.text.includes('(11)') && attributeCap.note.includes('с учётом имплантов') && attributeCap.note.includes('+4'), JSON.stringify(attributeCap));
+  const attributeAutoBonus = await evaluate(`(() => {
+    const row = document.querySelector('[data-attr-row="reaction"]');
+    const auto = row?.querySelector('[data-attr-auto]');
+    return { auto: auto?.textContent.trim() || '', manual: row?.querySelector('input[data-num-bind="attrBonus.reaction"]')?.value ?? '', total: row?.querySelector('[data-attr-total]')?.textContent.trim() || '', sources: auto?.getAttribute('data-attr-auto-sources') || '', title: auto?.getAttribute('title') || '' };
+  })()`);
+  check('В таблице атрибутов бонус импланта показан отдельно от ручного: Авто +1, вручную 0, итог 5', attributeAutoBonus.auto === '+1' && attributeAutoBonus.manual === '0' && attributeAutoBonus.total === '5' && attributeAutoBonus.sources.includes('Усилители реакции') && attributeAutoBonus.title.includes('Усилители реакции'), JSON.stringify(attributeAutoBonus));
   const characterLayout = await evaluate(`(() => {
     const details = document.querySelector('.meta-selected-preview.meta-selected-details');
     const firstInput = document.querySelector('[data-attr-row="agility"] .table-input');
@@ -2850,6 +2889,117 @@ async function testFlow() {
   // Restore desktop for future runs.
   await send('Emulation.clearDeviceMetricsOverride');
   await reloadToDemo();
+
+  // --- Automatic bonus engine: broad target coverage and choice-based powers ---
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    const addAug = (name, rating = 1) => {
+      const item = SR_DATA.augments.find(aug => aug.name === name) || SR_DATA.augments.find(aug => aug.name.startsWith(name + ' ('));
+      if (!item) throw new Error('augment not found: ' + name);
+      ch.augments.push({ uid: 'fx-' + item.id, catalogId: item.id, name: item.name, kind: item.kind, group: item.group || '', book: item.book, source: item.source, page: item.page, essenceKnown: true, costKnown: true, unitEssence: 0.1, unitCost: 0, grade: 'standard', qty: 1, rating: item.isRated ? rating : null, ratingMax: item.ratingMax || 6, note: '', wireless: true, summary: item.summary || '' });
+    };
+    const addPower = (prefix, rating = 1) => {
+      const item = SR_DATA.powers.find(power => power.name.startsWith(prefix));
+      if (!item) throw new Error('power not found: ' + prefix);
+      ch.powers.push({ uid: 'fx-' + item.id, catalogId: item.id, name: item.name, kind: 'power', powerCost: item.powerCost, perLevel: item.perLevel, costLabel: item.costLabel, ratingMax: item.ratingMax, book: item.book, source: item.source, page: item.page, rating, note: '', summary: item.summary || '', target: '' });
+    };
+    addAug('Кожное покрытие', 3);
+    addAug('Мышечный тоник', 2);
+    addAug('Уплотнение костей', 2);
+    addAug('Мнемонический усилитель', 1);
+    addAug('Индивидуальные феромоны', 2);
+    addAug('Ускоренные рефлексы');
+    addPower('Мистическая Броня', 2);
+    addPower('Усиленная Проницательность', 2);
+    addPower('Усиленный Физический Атрибут', 1);
+    addPower('Усиленная Эффективность', 2);
+    addPower('Повышенный Потенциал', 1);
+    addPower('Сопротивление Боли', 1);
+    ch.conditions.physical = 3;
+    ch.conditions.stun = 0;
+    ch.conditions.overflow = 0;
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('.hero h1')", 'overview with bonus fixture');
+  await sleep(140);
+  await click('#mainNav [data-nav="magic"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Магия'", 'magic bonus targets');
+  const choiceControls = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#mainContent .line-item')];
+    const info = prefix => {
+      const row = rows.find(item => item.querySelector('.line-item-title')?.textContent.trim().startsWith(prefix));
+      const select = row?.querySelector('select[data-key="target"]');
+      return { exists: Boolean(select), value: select?.value || '', options: select ? [...select.options].map(option => option.textContent.trim()) : [] };
+    };
+    return { attr: info('Усиленный Физический Атрибут'), skill: info('Усиленная Эффективность'), limit: info('Повышенный Потенциал') };
+  })()`);
+  check('У сил адепта с выбором цели есть селекторы атрибута, умения и предела, а до выбора бонус не применяется', choiceControls.attr.exists && choiceControls.skill.exists && choiceControls.limit.exists && choiceControls.attr.value === '' && choiceControls.skill.value === '' && choiceControls.limit.value === '' && choiceControls.attr.options.includes('Ловкость') && choiceControls.skill.options.includes('Скрытность') && choiceControls.limit.options.includes('Социальный') && choiceControls.limit.options.includes('Физический'), JSON.stringify(choiceControls));
+  const chooseBonusTarget = async (prefix, optionText) => {
+    const result = await evaluate(`(() => {
+      const row = [...document.querySelectorAll('#mainContent .line-item')].find(item => item.querySelector('.line-item-title')?.textContent.trim().startsWith(${JSON.stringify(prefix)}));
+      const select = row?.querySelector('select[data-key="target"]');
+      if (!select) return '';
+      const option = [...select.options].find(item => item.textContent.trim() === ${JSON.stringify(optionText)});
+      if (!option) return '';
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return option.value;
+    })()`);
+    await sleep(100);
+    return result;
+  };
+  const selectedAttrTarget = await chooseBonusTarget('Усиленный Физический Атрибут', 'Сила');
+  const selectedSkillTarget = await chooseBonusTarget('Усиленная Эффективность', 'Скрытность');
+  const selectedLimitTarget = await chooseBonusTarget('Повышенный Потенциал', 'Социальный');
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview after bonus targets');
+  const fixtureBonuses = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#overviewBonuses .bonus-row')];
+    const attrPool = name => document.querySelector('.overview-attribute-item[data-roll-label="' + name + '"]')?.dataset.rollPool || '';
+    const skill = name => [...document.querySelectorAll('.overview-skill-row')].find(row => row.querySelector('.overview-skill-name strong')?.textContent.trim() === name);
+    const row = name => [...document.querySelectorAll('.derived-row')].find(item => item.querySelector('span')?.textContent.trim() === name)?.querySelector('strong')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    const tile = label => [...document.querySelectorAll('.stat-tile')].find(item => item.querySelector('.stat-label')?.textContent.trim() === label);
+    const tileValue = label => tile(label)?.querySelector('.stat-value')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    const tileNote = label => tile(label)?.querySelector('.stat-note')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    const readSkill = name => { const node = skill(name); return { pool: node?.dataset.rollPool || '', detail: node?.dataset.rollDetail || '', note: node?.dataset.rollNote || '' }; };
+    return {
+      stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.powers.filter(power => power.target).map(power => power.target).sort(),
+      count: rows.length,
+      rows: rows.map(node => ({ kind: node.dataset.bonusKind || '', target: node.dataset.bonusTarget || '', value: node.dataset.bonusValue || '', effect: node.querySelector('.bonus-effect')?.textContent.replace(/\\s+/g, ' ').trim() || '', source: node.querySelector('.bonus-source-name')?.textContent.trim() || '', detail: node.querySelector('.bonus-source small')?.textContent.replace(/\\s+/g, ' ').trim() || '' })),
+      agility: attrPool('Ловкость'), strength: attrPool('Сила'), reaction: attrPool('Реакция'),
+      dodge: tileValue('Уклонение'), soak: tileValue('Сопротивление урону'), initiative: tileValue('Инициатива'), soakNote: tileNote('Сопротивление урону'),
+      limits: Object.fromEntries([...document.querySelectorAll('.limit-card')].map(card => [card.querySelector('.limit-label')?.textContent.trim() || '', card.querySelector('.limit-value')?.textContent.trim() || ''])),
+      memory: row('Память'), memoryDetail: [...document.querySelectorAll('.derived-row-roll')].find(item => item.querySelector('span')?.textContent.trim() === 'Память')?.dataset.rollDetail || '',
+      foot: document.querySelector('.condition-foot')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      perception: readSkill('Проницательность'), assensing: readSkill('Чувствование'), stealth: readSkill('Скрытность'),
+    };
+  })()`);
+  const bonusRow = (target, source) => fixtureBonuses.rows.find(row => row.target === target && row.source === source);
+  check('Автобонусы покрывают атрибуты, броню, сопротивление урону, инициативные кубики, пределы, память, навыки и штраф от ран', fixtureBonuses.count === 16 && fixtureBonuses.agility === '7' && fixtureBonuses.strength === '4' && fixtureBonuses.reaction === '5' && fixtureBonuses.dodge === '11' && fixtureBonuses.soak === '22' && fixtureBonuses.initiative === '9 + 2к6' && fixtureBonuses.limits['Ментальный'] === '6' && fixtureBonuses.limits['Социальный'] === '9' && parseInt(fixtureBonuses.memory, 10) === 8 && fixtureBonuses.perception.pool === '11' && fixtureBonuses.assensing.pool === '10' && fixtureBonuses.stealth.pool === '15' && bonusRow('armor', 'Кожное покрытие')?.value === '3' && bonusRow('armor', 'Мистическая Броня')?.value === '2' && bonusRow('soak', 'Уплотнение костей')?.value === '2' && bonusRow('initiativeDice', 'Ускоренные рефлексы')?.value === '1' && bonusRow('mentalLimit', 'Мнемонический усилитель')?.value === '1' && bonusRow('memory', 'Мнемонический усилитель')?.value === '1' && bonusRow('socialLimit', 'Индивидуальные феромоны')?.value === '2' && bonusRow('socialLimit', 'Повышенный Потенциал')?.value === '1' && bonusRow('attr:strength', 'Усиленный Физический Атрибут')?.value === '1' && bonusRow('skillRating:Скрытность', 'Усиленная Эффективность')?.value === '2' && bonusRow('skill:Проницательность', 'Усиленная Проницательность')?.value === '2' && bonusRow('woundOffset', 'Сопротивление Боли')?.value === '1' && fixtureBonuses.soakNote.includes('Уплотнение костей +2к6') && fixtureBonuses.initiative.includes('2к6') && fixtureBonuses.foot.includes('Итоговый штраф от ран: 0') && fixtureBonuses.stealth.detail.includes('рейтинг 8') && fixtureBonuses.stealth.note.includes('Рейтинг усилен: Усиленная Эффективность +2.') && fixtureBonuses.memoryDetail.includes('Мнемонический усилитель +1к6'), JSON.stringify(fixtureBonuses));
+  check('Выбор целей для сил адепта сохраняется и подставляет нужные цели бонусов', selectedAttrTarget === 'attr:strength' && selectedSkillTarget === 'skillRating:Скрытность' && selectedLimitTarget === 'socialLimit' && fixtureBonuses.stored.join(',') === ['attr:strength', 'socialLimit', 'skillRating:Скрытность'].sort().join(','), JSON.stringify({ selectedAttrTarget, selectedSkillTarget, selectedLimitTarget, stored: fixtureBonuses.stored }));
+  await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
+  await sleep(160);
+  await screenshot('100-overview-bonuses-full.png');
+
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    st.character.attrBonus.reaction = 1;
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('.hero h1')", 'overview with manual overlap');
+  const manualOverlap = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#overviewBonuses .bonus-row')].filter(row => row.dataset.bonusKind === 'manual');
+    const warning = document.querySelector('#overviewBonuses .bonus-warning')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    return {
+      warning, manualCount: rows.length,
+      manual: rows.map(row => ({ target: row.dataset.bonusTarget || '', effect: row.querySelector('.bonus-effect')?.textContent.replace(/\\s+/g, ' ').trim() || '', source: row.querySelector('.bonus-source-name')?.textContent.trim() || '', detail: row.querySelector('.bonus-source small')?.textContent.trim() || '' })),
+      reactionPool: document.querySelector('.overview-attribute-item[data-roll-label="Реакция"]')?.dataset.rollPool || '',
+    };
+  })()`);
+  check('Ручная поправка показана отдельным источником, складывается с авто, а совпадение целей вызывает предупреждение о двойном счёте', manualOverlap.warning.includes('Автобонусы уже учтены') && manualOverlap.warning.includes('Реакция: вручную +1') && manualOverlap.manualCount === 1 && manualOverlap.manual[0].target === 'attr:reaction' && manualOverlap.manual[0].effect === 'Реакция +1' && manualOverlap.manual[0].source === 'Вручную' && manualOverlap.manual[0].detail.includes('Колонка «Бонус»') && manualOverlap.reactionPool === '6', JSON.stringify(manualOverlap));
 
   console.log('\nRuntime exceptions:', runtimeErrors.length);
   for (const error of runtimeErrors) console.log('  EXC', error);
