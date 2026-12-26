@@ -70,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android\build_apk.ps1
 
 ## Обновления и релизы
 
-Последний релиз читается из GitHub Releases API репозитория `Baraikan/shadowrun5-character-sheet`; адрес зашит в приложении. Для выпуска обновления версия должна совпадать в `APP_VERSION` (`app.js`), подвале боковой панели (`index.html`) и `versionName`/`versionCode` Android-манифеста. Тег релиза — `vX.Y` (например, `v1.22`), в релиз загружаются `Шадоуран Жить пожить.exe`, `Шадоуран Жить пожить.apk`, `Шадоуран Жить пожить.zip` и `SHA256SUMS.txt` с хэшами файлов. Без `SHA256SUMS.txt` Windows-лаунчер откажется устанавливать скачанное обновление.
+Последний релиз читается из GitHub Releases API репозитория `Baraikan/shadowrun5-character-sheet`; адрес зашит в приложении. Для выпуска обновления версия должна совпадать в `APP_VERSION` (`app.js`), подвале боковой панели (`index.html`) и `versionName`/`versionCode` Android-манифеста. Тег релиза — `vX.Y` (например, `v1.22`), в релиз загружаются `ShadowrunSheet5-<версия>.exe`, `ShadowrunSheet5-<версия>.apk`, `ShadowrunSheet5-<версия>.zip` и `SHA256SUMS.txt` с хэшами файлов (имена в самом релизе — ASCII, чтобы GitHub не переименовывал вложения). Без `SHA256SUMS.txt` Windows-лаунчер откажется устанавливать скачанное обновление.
 
 ## Источники данных
 
