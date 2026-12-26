@@ -6242,7 +6242,7 @@
   // Import / export / toast
   // -----------------------------------------------------------------------
 
-  function showToast(message, type = 'success') {
+  function showToast(message, type = 'success', duration = 3300) {
     const node = document.createElement('div');
     node.className = `toast${type === 'error' ? ' is-error' : type === 'info' ? ' is-info' : ''}`;
     node.textContent = message;
@@ -6252,10 +6252,17 @@
       node.style.transform = 'translateY(5px)';
       node.style.transition = 'opacity 180ms ease, transform 180ms ease';
       window.setTimeout(() => node.remove(), 220);
-    }, 3300);
+    }, duration);
   }
 
-  function exportCharacter() {
+  function isSr5DesktopRuntime() {
+    if (window.__SR5_FORCE_DESKTOP_EXPORT__) return true;
+    return location.protocol === 'http:'
+      && location.port === '48731'
+      && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+  }
+
+  async function exportCharacter() {
     const payload = {
       app: 'shadowrun5-character-sheet',
       version: 1,
@@ -6271,6 +6278,28 @@
         return;
       } catch (error) {
         console.info('Нативный экспорт недоступен:', error);
+      }
+    }
+    if (isSr5DesktopRuntime()) {
+      try {
+        const response = await fetch('/__save-json', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-SR5-Export': '1',
+            'X-SR5-Filename': encodeURIComponent(filename),
+          },
+          body: text,
+        });
+        let result = null;
+        try { result = await response.json(); } catch (error) {}
+        if (response.ok && result && result.ok && result.path) {
+          showToast(`Лист сохранён: ${result.path}`, 'success', 9000);
+          return;
+        }
+        throw new Error((result && result.error) || `HTTP ${response.status}`);
+      } catch (error) {
+        console.info('Прямое сохранение в лаунчере недоступно, открываю диалог:', error);
       }
     }
     const blob = new Blob([text], { type: 'application/json' });

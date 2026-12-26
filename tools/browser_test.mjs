@@ -645,6 +645,27 @@ async function testFlow() {
     } catch {}
   }
   check('Экспорт создаёт JSON листа', exportOk, exportedPath || 'файл не найден');
+  await evaluate(`(() => {
+    window.__sr5OriginalFetch = window.fetch;
+    window.__sr5DirectSave = null;
+    window.fetch = async (url, options) => {
+      window.__sr5DirectSave = { url: String(url), method: options?.method || '', headers: options?.headers || {}, body: options?.body || '' };
+      return new Response(JSON.stringify({ ok: true, path: 'C:/Exports/shadowrun5-Тест.json' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    window.__SR5_FORCE_DESKTOP_EXPORT__ = true;
+    return true;
+  })()`);
+  await click('[data-action="export"]');
+  await sleep(160);
+  const directSaveCall = await evaluate(`(() => {
+    const call = window.__sr5DirectSave || {};
+    window.fetch = window.__sr5OriginalFetch || window.fetch;
+    window.__SR5_FORCE_DESKTOP_EXPORT__ = false;
+    let payload = null;
+    try { payload = JSON.parse(call.body || 'null'); } catch {}
+    return { saved: Boolean(window.__sr5DirectSave), url: call.url || '', method: call.method || '', exportHeader: call.headers?.['X-SR5-Export'] || '', filenameHeader: call.headers?.['X-SR5-Filename'] || '', app: payload?.app || '', filename: payload ? decodeURIComponent(call.headers?.['X-SR5-Filename'] || '') : '', toast: [...document.querySelectorAll('.toast')].map(node => node.textContent.trim()).join(' | ') };
+  })()`);
+  check('В лаунчере экспорт сохраняет JSON напрямую через локальный сервер, без системного диалога', directSaveCall.saved && directSaveCall.url === '/__save-json' && directSaveCall.method === 'POST' && directSaveCall.exportHeader === '1' && directSaveCall.filename.startsWith('shadowrun5-') && directSaveCall.filename.endsWith('.json') && directSaveCall.app === 'shadowrun5-character-sheet' && directSaveCall.toast.includes('Лист сохранён: C:/Exports/shadowrun5-Тест.json'), JSON.stringify(directSaveCall));
   if (exportOk) {
     exported.character.name = 'Импорт Тест';
     const importPath = path.join(DOWNLOADS, 'import-test.json');

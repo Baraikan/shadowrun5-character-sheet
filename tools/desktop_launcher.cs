@@ -244,11 +244,18 @@ namespace ShadowrunSheetLauncher
                     string request = Encoding.ASCII.GetString(buffer, 0, total);
                     string[] lines = request.Split(new string[] { "\r\n" }, StringSplitOptions.None);
                     string[] parts = lines[0].Split(' ');
+                    string method = parts.Length > 0 ? parts[0] : "";
                     string rawPath = parts.Length > 1 ? parts[1] : "/";
                     int query = rawPath.IndexOf('?');
                     if (query >= 0) rawPath = rawPath.Substring(0, query);
                     string path = Uri.UnescapeDataString(rawPath);
                     if (path.Length == 0) path = "/";
+
+                    if (path == "/__save-json")
+                    {
+                        HandleSaveJson(stream, lines, request, method, buffer, total);
+                        return;
+                    }
 
                     byte[] body;
                     string contentType;
@@ -266,21 +273,207 @@ namespace ShadowrunSheetLauncher
                         contentType = "text/plain; charset=utf-8";
                     }
 
-                    string header = "HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\n"
-                        + "Content-Type: " + contentType + "\r\n"
-                        + "Content-Length: " + body.Length + "\r\n"
-                        + "Cache-Control: no-store\r\n"
-                        + "Connection: close\r\n"
-                        + "\r\n";
-                    byte[] headerBytes = Encoding.ASCII.GetBytes(header);
-                    stream.Write(headerBytes, 0, headerBytes.Length);
-                    stream.Write(body, 0, body.Length);
-                    stream.Flush();
+                    WriteHttpResponse(stream, status, contentType, body);
                 }
             }
             catch
             {
                 // Браузер может закрыть соединение раньше ответа — это нормально.
+            }
+        }
+
+        private static void WriteHttpResponse(NetworkStream stream, int status, string contentType, byte[] body)
+        {
+            string reason;
+            switch (status)
+            {
+                case 200: reason = "OK"; break;
+                case 400: reason = "Bad Request"; break;
+                case 403: reason = "Forbidden"; break;
+                case 404: reason = "Not Found"; break;
+                case 405: reason = "Method Not Allowed"; break;
+                case 413: reason = "Payload Too Large"; break;
+                default: reason = "Internal Server Error"; break;
+            }
+            string header = "HTTP/1.1 " + status + " " + reason + "\r\n"
+                        + "Content-Type: " + contentType + "\r\n"
+                        + "Content-Length: " + body.Length + "\r\n"
+                        + "Cache-Control: no-store\r\n"
+                        + "Connection: close\r\n"
+                        + "\r\n";
+            byte[] headerBytes = Encoding.ASCII.GetBytes(header);
+            stream.Write(headerBytes, 0, headerBytes.Length);
+            stream.Write(body, 0, body.Length);
+            stream.Flush();
+        }
+
+        private static string JsonEscape(string value)
+        {
+            if (String.IsNullOrEmpty(value)) return "";
+            StringBuilder builder = new StringBuilder();
+            foreach (char c in value)
+            {
+                if (c == '\\') builder.Append("\\\\");
+                else if (c == '"') builder.Append("\\\"");
+                else if (c == '\r') builder.Append("\\r");
+                else if (c == '\n') builder.Append("\\n");
+                else builder.Append(c);
+            }
+            return builder.ToString();
+        }
+
+        private static byte[] JsonError(string message)
+        {
+            return Encoding.UTF8.GetBytes("{\"ok\":false,\"error\":\"" + JsonEscape(message) + "\"}");
+        }
+
+        private static string ResolveExportDir()
+        {
+            List<string> candidates = new List<string>();
+            string overridden = Environment.GetEnvironmentVariable("SR5_EXPORT_DIR");
+            if (!String.IsNullOrEmpty(overridden)) candidates.Add(overridden);
+            try
+            {
+                string exeDir = Path.GetDirectoryName(Application.ExecutablePath);
+                if (!String.IsNullOrEmpty(exeDir)) candidates.Add(Path.Combine(exeDir, "exports"));
+            }
+            catch { }
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!String.IsNullOrEmpty(userProfile)) candidates.Add(Path.Combine(userProfile, "Downloads"));
+            string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            if (!String.IsNullOrEmpty(local)) candidates.Add(Path.Combine(local, "ShadowrunSheet5", "exports"));
+            string temp = Path.GetTempPath();
+            if (!String.IsNullOrEmpty(temp)) candidates.Add(Path.Combine(temp, "ShadowrunSheet5", "exports"));
+
+            foreach (string candidate in candidates)
+            {
+                try
+                {
+                    Directory.CreateDirectory(candidate);
+                    string probe = Path.Combine(candidate, ".sr5-write-test-" + Guid.NewGuid().ToString("N"));
+                    File.WriteAllText(probe, "ok");
+                    File.Delete(probe);
+                    Log("export dir=" + candidate);
+                    return candidate;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static string SafeExportFileName(string rawName)
+        {
+            string name = "";
+            try
+            {
+                name = Uri.UnescapeDataString(rawName ?? "");
+            }
+            catch { name = rawName ?? ""; }
+            name = Path.GetFileName(name ?? "").Trim();
+            if (String.IsNullOrEmpty(name)) name = "shadowrun5-personazh.json";
+            StringBuilder clean = new StringBuilder();
+            foreach (char c in name)
+            {
+                clean.Append(Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0 ? '-' : c);
+            }
+            name = clean.ToString().Trim();
+            if (String.IsNullOrEmpty(name) || name == ".json") name = "shadowrun5-personazh.json";
+            if (name.Length > 140) name = name.Substring(0, 140);
+            if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) name += ".json";
+            return name;
+        }
+
+        private static string NextExportPath(string directory, string fileName)
+        {
+            string candidate = Path.Combine(directory, fileName);
+            if (!File.Exists(candidate)) return candidate;
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            string extension = Path.GetExtension(fileName);
+            for (int index = 2; index < 1000; index++)
+            {
+                candidate = Path.Combine(directory, stem + "-" + index + extension);
+                if (!File.Exists(candidate)) return candidate;
+            }
+            return Path.Combine(directory, stem + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + extension);
+        }
+
+        private static void HandleSaveJson(NetworkStream stream, string[] lines, string request, string method, byte[] initial, int initialLength)
+        {
+            string contentType = "application/json; charset=utf-8";
+            if (method != "POST")
+            {
+                WriteHttpResponse(stream, 405, contentType, JsonError("Для сохранения нужен POST"));
+                return;
+            }
+            bool exportHeader = false;
+            int contentLength = -1;
+            string requestedName = "";
+            for (int index = 1; index < lines.Length; index++)
+            {
+                string line = lines[index];
+                if (line.StartsWith("X-SR5-Export:", StringComparison.OrdinalIgnoreCase)) exportHeader = true;
+                else if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                {
+                    int.TryParse(line.Substring(line.IndexOf(':') + 1).Trim(), out contentLength);
+                }
+                else if (line.StartsWith("X-SR5-Filename:", StringComparison.OrdinalIgnoreCase))
+                {
+                    requestedName = line.Substring(line.IndexOf(':') + 1).Trim();
+                }
+            }
+            if (!exportHeader)
+            {
+                WriteHttpResponse(stream, 403, contentType, JsonError("Нет заголовка экспорта"));
+                return;
+            }
+            if (contentLength <= 0)
+            {
+                WriteHttpResponse(stream, 400, contentType, JsonError("Пустой экспорт"));
+                return;
+            }
+            if (contentLength > 16 * 1024 * 1024)
+            {
+                WriteHttpResponse(stream, 413, contentType, JsonError("Файл экспорта слишком большой"));
+                return;
+            }
+
+            int headerEnd = request.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            int bodyStart = headerEnd >= 0 ? headerEnd + 4 : initialLength;
+            int already = Math.Max(0, initialLength - bodyStart);
+            if (already > contentLength) already = contentLength;
+            byte[] bodyBytes = new byte[contentLength];
+            if (already > 0) Buffer.BlockCopy(initial, bodyStart, bodyBytes, 0, already);
+            int offset = already;
+            while (offset < contentLength)
+            {
+                int read = stream.Read(bodyBytes, offset, contentLength - offset);
+                if (read <= 0) break;
+                offset += read;
+            }
+            if (offset < contentLength)
+            {
+                WriteHttpResponse(stream, 400, contentType, JsonError("Файл экспорта получен не полностью"));
+                return;
+            }
+
+            string text = Encoding.UTF8.GetString(bodyBytes);
+            if (!text.TrimStart().StartsWith("{", StringComparison.Ordinal))
+            {
+                WriteHttpResponse(stream, 400, contentType, JsonError("Это не JSON-лист"));
+                return;
+            }
+            try
+            {
+                string directory = ResolveExportDir();
+                if (String.IsNullOrEmpty(directory)) throw new IOException("Нет доступной папки для сохранения");
+                string path = NextExportPath(directory, SafeExportFileName(requestedName));
+                File.WriteAllText(path, text, new UTF8Encoding(false));
+                string payload = "{\"ok\":true,\"path\":\"" + JsonEscape(path) + "\"}";
+                WriteHttpResponse(stream, 200, contentType, Encoding.UTF8.GetBytes(payload));
+            }
+            catch (Exception error)
+            {
+                WriteHttpResponse(stream, 500, contentType, JsonError("Не удалось сохранить файл: " + error.Message));
             }
         }
 
