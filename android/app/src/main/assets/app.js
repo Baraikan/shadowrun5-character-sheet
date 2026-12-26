@@ -9,7 +9,7 @@
     return;
   }
 
-  const APP_VERSION = '1.23';
+  const APP_VERSION = '1.24';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
