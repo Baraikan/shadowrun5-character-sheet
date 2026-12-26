@@ -2009,6 +2009,100 @@ async function testFlow() {
   await click('.dice-modal .modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'antidote quick roll closed');
 
+  // --- Earned/spent Karma ledger ---
+  const readKarmaLedger = async () => evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const c = st.character;
+    const log = Array.isArray(c.karmaLog) ? c.karmaLog : [];
+    const readout = name => document.querySelector('[data-karma-readout="' + name + '"]')?.value ?? '';
+    return {
+      base: c.karmaBase, current: c.karmaBalance,
+      earned: log.filter(entry => entry.type !== 'spent').reduce((sum, entry) => sum + entry.amount, 0),
+      spent: log.filter(entry => entry.type === 'spent').reduce((sum, entry) => sum + entry.amount, 0),
+      log: log.map(entry => ({ type: entry.type, amount: entry.amount, note: entry.note, date: entry.date })),
+      readouts: { base: document.querySelector('[data-num-bind="karmaBase"]')?.value ?? '', earned: readout('earned'), spent: readout('spent'), current: readout('current') },
+      rows: [...document.querySelectorAll('#karmaLogList .karma-log-row')].map(row => ({ date: row.querySelector('.karma-log-date')?.textContent.trim() || '', badge: row.querySelector('.badge')?.textContent.trim() || '', amount: row.querySelector('.karma-log-amount')?.textContent.trim() || '', note: row.querySelector('.karma-log-note')?.textContent.trim() || '', uid: row.dataset.karmaLogUid || '' })),
+      empty: Boolean(document.querySelector('#karmaLogList .karma-log-empty')),
+      toast: [...document.querySelectorAll('.toast')].map(node => node.textContent.trim()).join(' | '),
+    };
+  })()`);
+
+  const legacySeed = await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    st.character.karmaBalance = 7;
+    delete st.character.karmaBase;
+    delete st.character.karmaLog;
+    st.ui.activeTab = 'character';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'legacy karma migration view');
+  const migratedKarma = await readKarmaLedger();
+  check('Старый ручной запас Кармы при обновлении становится начальным запасом нового журнала и не теряется', legacySeed && migratedKarma.base === 7 && migratedKarma.current === 7 && migratedKarma.earned === 0 && migratedKarma.spent === 0 && migratedKarma.log.length === 0 && migratedKarma.readouts.base === '7' && migratedKarma.readouts.current === '7' && migratedKarma.empty, JSON.stringify(migratedKarma));
+
+  await reloadToDemo();
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Karma ledger character view');
+  const karmaStart = await readKarmaLedger();
+  check('Журнал Кармы стартует с начального запаса, а «Заработано» и «Потрачено» равны нулю', karmaStart.base === 9 && karmaStart.current === 9 && karmaStart.earned === 0 && karmaStart.spent === 0 && karmaStart.log.length === 0 && karmaStart.readouts.base === '9' && karmaStart.readouts.earned === '0' && karmaStart.readouts.spent === '0' && karmaStart.readouts.current === '9', JSON.stringify(karmaStart));
+
+  await setValue('#karmaLogType', 'earned', 'change');
+  await setValue('#karmaLogAmount', '12', 'input');
+  await setValue('#karmaLogDate', '2026-12-26', 'change');
+  await setValue('#karmaLogNote', 'Награда за забег', 'input');
+  await click('[data-action="add-karma-log"]');
+  await sleep(160);
+  const karmaAfterEarned = await readKarmaLedger();
+  check('Начисление Кармы добавляет запись в журнал, отдельное поле «Заработано» и пересчитывает текущий запас', karmaAfterEarned.base === 9 && karmaAfterEarned.earned === 12 && karmaAfterEarned.spent === 0 && karmaAfterEarned.current === 21 && karmaAfterEarned.readouts.earned === '12' && karmaAfterEarned.readouts.spent === '0' && karmaAfterEarned.readouts.current === '21' && karmaAfterEarned.log.length === 1 && karmaAfterEarned.log[0].type === 'earned' && karmaAfterEarned.log[0].amount === 12 && karmaAfterEarned.log[0].note === 'Награда за забег' && karmaAfterEarned.rows.length === 1 && karmaAfterEarned.rows[0].date === '26.12.2026' && karmaAfterEarned.rows[0].badge === 'Начислено' && karmaAfterEarned.rows[0].amount === '+12' && karmaAfterEarned.rows[0].note === 'Награда за забег', JSON.stringify(karmaAfterEarned));
+
+  await setValue('#karmaLogType', 'spent', 'change');
+  await setValue('#karmaLogAmount', '10', 'input');
+  await setValue('#karmaLogDate', '2026-12-27', 'change');
+  await setValue('#karmaLogNote', 'Покупка навыка', 'input');
+  await click('[data-action="add-karma-log"]');
+  await sleep(160);
+  const karmaAfterSpent = await readKarmaLedger();
+  check('Списание Кармы уменьшает текущий запас и попадает в журнал отдельной записью', karmaAfterSpent.earned === 12 && karmaAfterSpent.spent === 10 && karmaAfterSpent.current === 11 && karmaAfterSpent.readouts.earned === '12' && karmaAfterSpent.readouts.spent === '10' && karmaAfterSpent.readouts.current === '11' && karmaAfterSpent.log.length === 2 && karmaAfterSpent.rows.length === 2 && karmaAfterSpent.rows.some(row => row.badge === 'Списано' && row.amount === '−10' && row.note === 'Покупка навыка' && row.date === '27.12.2026'), JSON.stringify(karmaAfterSpent));
+
+  await evaluate("document.getElementById('karmaLedgerPanel')?.scrollIntoView({ block: 'start' })");
+  await sleep(120);
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await screenshot('90-karma-ledger.png');
+
+  await setValue('#karmaLogType', 'spent', 'change');
+  await setValue('#karmaLogAmount', '25', 'input');
+  await click('[data-action="add-karma-log"]');
+  await sleep(90);
+  const karmaOverdraft = await readKarmaLedger();
+  check('Журнал не даёт списать больше Кармы, чем есть в текущем запасе', karmaOverdraft.log.length === 2 && karmaOverdraft.current === 11 && karmaOverdraft.toast.includes('Недостаточно Кармы'), JSON.stringify(karmaOverdraft));
+
+  await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#karmaLogList .karma-log-row')].find(item => item.querySelector('.karma-log-note')?.textContent.trim() === 'Награда за забег');
+    row?.querySelector('[data-action="remove-karma-log"]')?.click();
+  })()`);
+  await sleep(100);
+  const karmaBlockedRemoval = await readKarmaLedger();
+  check('Нельзя удалить начисление, если от этого текущий запас станет отрицательным', karmaBlockedRemoval.log.length === 2 && karmaBlockedRemoval.current === 11 && karmaBlockedRemoval.toast.includes('Нельзя удалить начисление'), JSON.stringify(karmaBlockedRemoval));
+
+  await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#karmaLogList .karma-log-row')].find(item => item.querySelector('.karma-log-note')?.textContent.trim() === 'Покупка навыка');
+    row?.querySelector('[data-action="remove-karma-log"]')?.click();
+  })()`);
+  await sleep(140);
+  const karmaAfterRemovingSpent = await readKarmaLedger();
+  check('Удаление записи о трате пересчитывает журнал и возвращает Карму в текущий запас', karmaAfterRemovingSpent.log.length === 1 && karmaAfterRemovingSpent.earned === 12 && karmaAfterRemovingSpent.spent === 0 && karmaAfterRemovingSpent.current === 21 && karmaAfterRemovingSpent.rows.length === 1 && karmaAfterRemovingSpent.rows[0].badge === 'Начислено' && karmaAfterRemovingSpent.readouts.spent === '0' && karmaAfterRemovingSpent.readouts.current === '21', JSON.stringify(karmaAfterRemovingSpent));
+
+  await setValue('[data-num-bind="karmaBase"]', '8', 'change');
+  await sleep(130);
+  const karmaAfterBase = await readKarmaLedger();
+  check('Изменение начального запаса Кармы сразу пересчитывает текущий запас, не теряя журнал', karmaAfterBase.base === 8 && karmaAfterBase.earned === 12 && karmaAfterBase.spent === 0 && karmaAfterBase.current === 20 && karmaAfterBase.log.length === 1 && karmaAfterBase.readouts.base === '8' && karmaAfterBase.readouts.current === '20', JSON.stringify(karmaAfterBase));
+
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Karma ledger after reload');
+  const karmaReloaded = await readKarmaLedger();
+  check('Журнал Кармы, начальный запас и пересчитанный текущий запас сохраняются после перезагрузки', karmaReloaded.base === 8 && karmaReloaded.earned === 12 && karmaReloaded.spent === 0 && karmaReloaded.current === 20 && karmaReloaded.log.length === 1 && karmaReloaded.rows.length === 1 && karmaReloaded.readouts.current === '20', JSON.stringify(karmaReloaded));
+
   // --- Magic path restrictions ---
   await reloadToDemo();
   await click('#mainNav [data-nav="creation"]');
@@ -2325,6 +2419,21 @@ async function testFlow() {
     return { used: card?.dataset.budgetUsed || '', body: stored.attributes.body, total: document.querySelector('[data-attr-total="body"]')?.textContent.trim() || '', title: document.querySelector('.view-title')?.textContent.trim() || '' };
   })()`);
   check('Ввод базового атрибута на телефоне обновляет бюджет и итог', mobileAttributeEdit.used === '4' && mobileAttributeEdit.body === 5 && mobileAttributeEdit.total === '5', JSON.stringify(mobileAttributeEdit));
+  const mobileKarmaLedger = await evaluate(`(() => {
+    const panel = document.getElementById('karmaLedgerPanel');
+    const form = panel?.querySelector('.karma-log-form');
+    const grid = panel?.querySelector('.karma-ledger-grid');
+    const controls = [...(form?.querySelectorAll('input, select, button') || [])];
+    const within = controls.every(control => { const rect = control.getBoundingClientRect(); return rect.left >= 0 && rect.right <= window.innerWidth + 1; });
+    return {
+      panel: Boolean(panel), overflow: document.documentElement.scrollWidth - window.innerWidth,
+      gridColumns: (getComputedStyle(grid).gridTemplateColumns || '').split(' ').filter(Boolean).length,
+      formColumns: (getComputedStyle(form).gridTemplateColumns || '').split(' ').filter(Boolean).length,
+      controls: controls.length, within, formWidth: Math.round(form?.getBoundingClientRect().width || 0),
+      baseField: panel?.querySelector('[data-num-bind="karmaBase"]')?.getBoundingClientRect().width || 0,
+    };
+  })()`);
+  check('На телефоне журнал Кармы складывается в одну колонку, а поля и кнопка не выходят за экран', mobileKarmaLedger.panel && mobileKarmaLedger.overflow <= 1 && mobileKarmaLedger.gridColumns === 1 && mobileKarmaLedger.formColumns === 1 && mobileKarmaLedger.controls === 5 && mobileKarmaLedger.within && mobileKarmaLedger.formWidth > 250 && mobileKarmaLedger.baseField > 200, JSON.stringify(mobileKarmaLedger));
   await evaluate("document.querySelector('[data-attr-row=\"body\"]')?.scrollIntoView({ block: 'center' })");
   await sleep(200);
   await screenshot('39-mobile-creation-attributes.png');

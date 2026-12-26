@@ -508,10 +508,115 @@
       adjustments: blankAdjustments(),
       conditions: { physical: 0, stun: 0, overflow: 0 },
       creation: blankCreation(),
-      karmaBalance: 0, nuyenBalance: 0, nuyenEarned: 0, edgeUsed: 0,
+      karmaBalance: 0, karmaBase: 0, karmaLog: [], nuyenBalance: 0, nuyenEarned: 0, edgeUsed: 0,
       skills: [], skillGroups: [], qualities: [], weapons: [], armor: [], augments: [], spells: [], powers: [], vehicles: [],
       contacts: [], inventory: [], lifestyleUpgrades: [], cyberdecks: [], knowledge: [], notes: '',
     };
+  }
+
+  function normalizeKarmaLogEntry(entry) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const type = entry.type === 'spent' ? 'spent' : 'earned';
+    const amount = Math.max(1, int(entry.amount, 1));
+    const note = String(entry.note || '').trim().slice(0, 240);
+    const rawDate = String(entry.date || '');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
+    return { uid: String(entry.uid || uid('karma')), type, amount, note, date };
+  }
+
+  function karmaLedgerSummary(character = state.character) {
+    const log = Array.isArray(character.karmaLog) ? character.karmaLog : [];
+    let earned = 0;
+    let spent = 0;
+    for (const entry of log) {
+      if (!entry || typeof entry !== 'object') continue;
+      const amount = Math.max(0, num(entry.amount, 0));
+      if (entry.type === 'spent') spent += amount;
+      else earned += amount;
+    }
+    const base = Math.max(0, int(character.karmaBase, 0));
+    return { base, earned, spent, current: base + earned - spent, entries: log.length };
+  }
+
+  function syncKarmaBalance(character = state.character) {
+    const summary = karmaLedgerSummary(character);
+    character.karmaBalance = summary.current;
+    return summary;
+  }
+
+  function setKarmaLedgerStarting(character, amount) {
+    character.karmaBase = Math.max(0, int(amount, 0));
+    character.karmaLog = [];
+    return syncKarmaBalance(character);
+  }
+
+  function karmaTodayIso() {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  function karmaDateLabel(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+    return match ? `${match[3]}.${match[2]}.${match[1]}` : 'Без даты';
+  }
+
+  function karmaLogListHtml(character = state.character) {
+    const log = Array.isArray(character.karmaLog) ? character.karmaLog : [];
+    if (!log.length) return '<p class="save-note karma-log-empty">Журнал пуст. Начислите Карму за сессию или внесите трату — итог пересчитается сразу.</p>';
+    return log.map((entry, index) => ({ entry, index }))
+      .sort((left, right) => String(right.entry.date || '').localeCompare(String(left.entry.date || '')) || right.index - left.index)
+      .map(({ entry }) => {
+        const spent = entry.type === 'spent';
+        return `<div class="karma-log-row ${spent ? 'is-spent' : 'is-earned'}" data-karma-log-uid="${esc(entry.uid)}">
+          <span class="karma-log-date">${esc(karmaDateLabel(entry.date))}</span>
+          <span class="badge ${spent ? 'amber' : 'acid'}">${spent ? 'Списано' : 'Начислено'}</span>
+          <strong class="karma-log-amount">${spent ? '−' : '+'}${fmt(entry.amount)}</strong>
+          <span class="karma-log-note">${esc(entry.note || 'Без комментария')}</span>
+          <button class="icon-btn is-danger" type="button" data-action="remove-karma-log" data-uid="${esc(entry.uid)}" aria-label="Удалить запись журнала Кармы" title="Удалить запись">${icon('trash')}</button>
+        </div>`;
+      }).join('');
+  }
+
+  function addKarmaLogEntry() {
+    const type = document.getElementById('karmaLogType')?.value === 'spent' ? 'spent' : 'earned';
+    const rawAmount = Number(document.getElementById('karmaLogAmount')?.value);
+    const amount = Number.isFinite(rawAmount) ? Math.round(rawAmount) : 0;
+    if (amount <= 0) {
+      showToast('Укажите сумму Кармы больше нуля', 'error');
+      document.getElementById('karmaLogAmount')?.focus();
+      return;
+    }
+    const summary = karmaLedgerSummary(state.character);
+    if (type === 'spent' && amount > summary.current) {
+      showToast(`Недостаточно Кармы: сейчас ${fmt(summary.current)}, нельзя списать ${fmt(amount)}`, 'error');
+      document.getElementById('karmaLogAmount')?.focus();
+      return;
+    }
+    const rawDate = String(document.getElementById('karmaLogDate')?.value || '').trim();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
+    const note = String(document.getElementById('karmaLogNote')?.value || '').trim().slice(0, 240);
+    if (!Array.isArray(state.character.karmaLog)) state.character.karmaLog = [];
+    state.character.karmaLog.push({ uid: uid('karma'), type, amount, note, date });
+    syncKarmaBalance();
+    saveState();
+    renderView(true);
+    showToast(type === 'spent' ? `Списано ${fmt(amount)} Кармы` : `Начислено ${fmt(amount)} Кармы`, 'success');
+  }
+
+  function removeKarmaLogEntry(uidValue) {
+    const log = Array.isArray(state.character.karmaLog) ? state.character.karmaLog : [];
+    const entry = log.find(item => item.uid === uidValue);
+    if (!entry) return;
+    const summary = karmaLedgerSummary(state.character);
+    if (entry.type === 'earned' && summary.current - num(entry.amount, 0) < 0) {
+      showToast('Нельзя удалить начисление: текущий запас Кармы станет отрицательным', 'error');
+      return;
+    }
+    state.character.karmaLog = log.filter(item => item.uid !== uidValue);
+    syncKarmaBalance();
+    saveState();
+    renderView(true);
+    showToast('Запись журнала Кармы удалена', 'info');
   }
 
   function normalizeCharacter(raw) {
@@ -525,6 +630,14 @@
     character.creation = normalizeCreation(safe.creation);
     character.nuyenEarned = Math.max(0, num(character.nuyenEarned, 0));
     character.edgeUsed = Math.max(0, int(character.edgeUsed, 0));
+    // Old sheets only had a manually edited karmaBalance. Treat that value as
+    // the opening stock once and let the new ledger own all later changes.
+    character.karmaBase = safe.karmaBase === undefined || safe.karmaBase === null
+      ? Math.max(0, int(safe.karmaBalance, 0))
+      : Math.max(0, int(safe.karmaBase, 0));
+    character.karmaLog = (Array.isArray(character.karmaLog) ? character.karmaLog : [])
+      .map(normalizeKarmaLogEntry).filter(Boolean);
+    syncKarmaBalance(character);
     for (const key of ['skills', 'skillGroups', 'qualities', 'weapons', 'armor', 'augments', 'spells', 'powers', 'vehicles', 'contacts', 'inventory', 'lifestyleUpgrades', 'cyberdecks', 'knowledge']) {
       if (!Array.isArray(character[key])) character[key] = [];
     }
@@ -565,7 +678,7 @@
     for (const key of ['attributes', 'attrBonus', 'adjustments', 'conditions']) {
       if (raw[key] !== undefined && (raw[key] === null || typeof raw[key] !== 'object' || Array.isArray(raw[key]))) errors.push(key);
     }
-    const arrays = ['skills', 'skillGroups', 'qualities', 'weapons', 'armor', 'augments', 'spells', 'powers', 'vehicles', 'contacts', 'inventory', 'lifestyleUpgrades', 'cyberdecks', 'knowledge'];
+    const arrays = ['skills', 'skillGroups', 'qualities', 'weapons', 'armor', 'augments', 'spells', 'powers', 'vehicles', 'contacts', 'inventory', 'lifestyleUpgrades', 'cyberdecks', 'knowledge', 'karmaLog'];
     for (const key of arrays) {
       if (raw[key] === undefined) continue;
       if (!Array.isArray(raw[key])) { errors.push(key); continue; }
@@ -766,7 +879,7 @@
       metatype: 'meta-elf', ageSex: '31 год · женщина', home: 'Сиэтл, Пьюаллап',
       lifestyle: 'sr5-lifestyle-3', tradition: 'Городское шаманство', mentor: 'Крыса в переулках',
       attributes: { body: 3, agility: 5, reaction: 4, strength: 3, willpower: 4, logic: 3, intuition: 4, charisma: 4 },
-      edge: 3, magic: 5, resonance: 0, karmaBalance: 9, nuyenBalance: 1340,
+      edge: 3, magic: 5, resonance: 0, karmaBalance: 9, karmaBase: 9, nuyenBalance: 1340,
       creation: { type: 'mystic', priorities: { metatype: null, attributes: null, magic: null, skills: null, resources: null }, karmaToNuyen: 0 },
       conditions: { physical: 2, stun: 0, overflow: 0 },
       notes: 'Работает на фиксеров Балтимора и Редмонда. Не берёт заказы на детей, журналистов и тех, кто не может ответить. В сумке всегда лежит запасной комлинк и три дозы стимуляторов.\n\nСоседка по квартире — Нула, техномантка и вечная проблема. Мастер игры: у нее остался должок перед «Ковчегом».',
@@ -916,7 +1029,7 @@
     exampleAddContact(character, 'Кирилл «Проводник»', 'Уличный риелтор и посредник', 3, 2);
 
     const plan = computeCreationPlan(character);
-    character.karmaBalance = plan.karmaBalance;
+    setKarmaLedgerStarting(character, plan.karmaBalance);
     return character;
   }
 
@@ -965,7 +1078,7 @@
     addDemoEntry(character, 'armor', 'armor', 'Бронекуртка', { note: 'Лёгкая защита для полевой работы' });
 
     exampleAddContact(character, 'Ханна Ли', 'Фиксер и поставщик заказов', 4, 3);
-    character.karmaBalance = computeCreationPlan(character).karmaBalance;
+    setKarmaLedgerStarting(character, computeCreationPlan(character).karmaBalance);
     return character;
   }
 
@@ -2686,6 +2799,7 @@
     const meta = currentMetatype();
     const lifestyle = currentLifestyle();
     const d = getDerived();
+    const karmaSummary = karmaLedgerSummary(ch);
     const warnings = attributeWarnings(ch, meta);
     if (d.usedEssence > 6) warnings.push('Сумма Сущности аугментаций превышает 6');
     if (d.essence < 0) warnings.push('Сущность ушла ниже нуля');
@@ -2827,7 +2941,7 @@
               <div class="derived-row"><span>Поднятие тяжестей</span><strong>${fmt(d.lift)} кг <small>· над головой ${fmt(d.overheadLift)} кг</small></strong></div>
               <div class="derived-row"><span>Переноска</span><strong>${fmt(d.carry)} кг</strong></div>
               <div class="derived-row"><span>Скорость</span><strong>Шаг ${fmt(d.walk)} м · Бег ${fmt(d.run)} м · Спринт +${fmt(d.sprintPerSuccess)} м/успех</strong></div>
-              <div class="derived-row"><span>Запас Кармы</span><strong>${fmt(ch.karmaBalance)} <small>· качества −${fmt(d.positiveKarma)} / +${fmt(d.negativeKarma)}</small></strong></div>
+              <div class="derived-row"><span>Запас Кармы</span><strong>${fmt(karmaSummary.current)} <small>· нач. ${fmt(karmaSummary.base)} · +${fmt(karmaSummary.earned)} / −${fmt(karmaSummary.spent)}</small></strong></div>
               <div class="derived-row"><span>Броня (надето)</span><strong>${fmt(d.armorFromItems)}${d.adjustments.armor ? ` <small>+ ${fmt(d.adjustments.armor)} поправка</small>` : ''}</strong></div>
               <div class="derived-row"><span>Очки силы адепта</span><strong>${fmt(d.powerPoints, 2)}${num(d.effectiveMagic) ? ` / ${fmt(d.effectiveMagic)}` : ''}</strong></div>
               <div class="derived-row"><span>Ранения</span><strong class="${d.woundPenalty ? 'value-amber' : ''}">${d.woundPenalty ? `−${d.woundPenalty}` : '0'}</strong></div>
@@ -2987,6 +3101,7 @@
     const meta = currentMetatype();
     const d = getDerived();
     const plan = computeCreationPlan();
+    const karmaSummary = karmaLedgerSummary(ch);
     const warnings = attributeWarnings(ch, meta);
     const countersTitle = plan.method === 'life' ? 'Модули Жизни' : plan.method === 'pointbuy' ? 'Покупка за Очки' : 'Счётчики распределения';
     const countersBadgeClass = plan.method === 'life' || plan.method === 'pointbuy'
@@ -3098,13 +3213,28 @@
         </div>
       </section>
 
-      <section class="panel mt-16">
+      <section class="panel mt-16" id="karmaLedgerPanel">
         <div class="panel-head">
-          <div><h2>Карма и средства</h2><p>Эти значения не рассчитываются автоматически: внесите текущий запас Кармы и наличные нюйены. Стоимость покупок показывается в обзоре.</p></div>
+          <div><h2>Карма и средства</h2><p>Карма ведётся журналом: начальный запас + начисления − траты. «Заработано» и «Потрачено» считаются из журнала, текущий запас пересчитывается сразу. Нюйены вносятся вручную.</p></div>
         </div>
         <div class="panel-body">
-          <div class="form-grid">
-            ${numberField('Текущий запас Кармы', 'karmaBalance', ch.karmaBalance, 'min="0" step="1"')}
+          <div class="form-grid karma-ledger-grid">
+            ${numberField('Начальный запас Кармы', 'karmaBase', karmaSummary.base, 'min="0" step="1"')}
+            <label class="field"><span class="field-label">Заработано</span><input class="input" data-karma-readout="earned" value="${esc(fmt(karmaSummary.earned))}" readonly aria-readonly="true"></label>
+            <label class="field"><span class="field-label">Потрачено</span><input class="input" data-karma-readout="spent" value="${esc(fmt(karmaSummary.spent))}" readonly aria-readonly="true"></label>
+            <label class="field karma-current-field"><span class="field-label">Текущий запас Кармы</span><input class="input" data-karma-readout="current" value="${esc(fmt(karmaSummary.current))}" readonly aria-readonly="true"></label>
+          </div>
+          <p class="save-note">Начальный запас — Карма, которая уже была у персонажа до начала журнала. Начисления и списания меняют текущий запас; запись журнала можно удалить крестиком.</p>
+          <div class="karma-log-form">
+            <label class="field"><span class="field-label">Операция</span><select class="input" id="karmaLogType"><option value="earned">Начисление</option><option value="spent">Списание</option></select></label>
+            <label class="field"><span class="field-label">Сумма Кармы</span><input class="input" id="karmaLogAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="25"></label>
+            <label class="field"><span class="field-label">Дата</span><input class="input" id="karmaLogDate" type="date" value="${esc(karmaTodayIso())}"></label>
+            <label class="field karma-log-note-field"><span class="field-label">Комментарий</span><input class="input" id="karmaLogNote" type="text" placeholder="Сессия, награда, покупка…" autocomplete="off"></label>
+            <button class="btn btn-primary" type="button" data-action="add-karma-log">${icon('plus')} Добавить в журнал</button>
+          </div>
+          <div class="karma-log-head"><h3>Журнал Кармы <span class="badge">${karmaSummary.entries}</span></h3><span class="save-note">Сначала новые. Удаление записи пересчитывает итог.</span></div>
+          <div class="karma-log-list" id="karmaLogList">${karmaLogListHtml(ch)}</div>
+          <div class="form-grid mt-16">
             ${numberField('Текущие нюйены', 'nuyenBalance', ch.nuyenBalance, 'min="0" step="1"')}
           </div>
         </div>
@@ -7060,7 +7190,7 @@
       randomFillKnowledge(character);
       plan = computeCreationPlan(character);
       if (plan.warnings.length) continue;
-      character.karmaBalance = plan.karmaBalance;
+      setKarmaLedgerStarting(character, plan.karmaBalance);
       return character;
     }
     return null;
@@ -7526,6 +7656,12 @@
       case 'add-custom-inventory-item':
         addCustomInventoryItem();
         break;
+      case 'add-karma-log':
+        addKarmaLogEntry();
+        break;
+      case 'remove-karma-log':
+        removeKarmaLogEntry(actionElement.dataset.uid);
+        break;
       case 'set-gear-tab':
         setGearTab(actionElement.dataset.tab);
         break;
@@ -7986,6 +8122,8 @@
       let value = num(target.value, 0);
       if (path === 'creation.karmaToNuyen') {
         value = clamp(Math.round(value), 0, 10);
+      } else if (path === 'karmaBase') {
+        value = Math.max(0, Math.round(value));
       } else if (path === 'edge' || path === 'magic' || path === 'resonance') {
         value = Math.max(0, Math.round(value));
       } else if (path.startsWith('attributes.')) {
@@ -7995,8 +8133,9 @@
       }
       target.value = String(value);
       setByPath(state.character, path, value);
+      if (path === 'karmaBase') syncKarmaBalance();
       saveState();
-      if (state.ui.activeTab === 'character' && !path.startsWith('creation.')) refreshCharacterDerived();
+      if (state.ui.activeTab === 'character' && !path.startsWith('creation.') && path !== 'karmaBase') refreshCharacterDerived();
       else renderView(true);
       return;
     }

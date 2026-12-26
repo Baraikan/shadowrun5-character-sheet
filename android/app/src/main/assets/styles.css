@@ -8193,3 +8193,152 @@ textarea::placeholder {
     display: none !important;
   }
 }
+
+/* Character: earned/spent Karma ledger. */
+@media screen {
+  .karma-ledger-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 12px;
+  }
+
+  .karma-ledger-grid input[readonly] {
+    color: var(--text);
+    background: rgba(var(--inset-rgb), 0.45);
+  }
+
+  .karma-current-field .input {
+    color: var(--acid);
+    font-family: var(--display);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .karma-log-form {
+    display: grid;
+    grid-template-columns: minmax(125px, 0.75fr) minmax(115px, 0.62fr) minmax(145px, 0.8fr) minmax(190px, 1.7fr) auto;
+    align-items: end;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 12px;
+    background: rgba(var(--wash-rgb), 0.025);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+
+  .karma-log-form .btn {
+    min-height: 38px;
+    white-space: nowrap;
+  }
+
+  .karma-log-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 14px;
+    margin-top: 16px;
+  }
+
+  .karma-log-head h3 {
+    margin: 0;
+    font-family: var(--display);
+    font-size: 18px;
+    letter-spacing: 0.02em;
+  }
+
+  .karma-log-head .save-note {
+    margin: 0;
+  }
+
+  .karma-log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 9px;
+  }
+
+  .karma-log-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 9px 10px;
+    background: rgba(var(--wash-rgb), 0.027);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+
+  .karma-log-date {
+    flex: none;
+    min-width: 76px;
+    color: var(--dim);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+
+  .karma-log-amount {
+    flex: none;
+    color: var(--acid);
+    font-family: var(--display);
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  .karma-log-row.is-spent .karma-log-amount {
+    color: var(--amber);
+  }
+
+  .karma-log-note {
+    flex: 1 1 220px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .karma-log-row .icon-btn {
+    flex: none;
+    margin-left: auto;
+  }
+}
+
+@media screen and (max-width: 1000px) {
+  .karma-ledger-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .karma-log-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .karma-log-note-field {
+    grid-column: 1 / -1;
+  }
+
+  .karma-log-form .btn {
+    justify-self: start;
+  }
+}
+
+@media screen and (max-width: 560px) {
+  .karma-ledger-grid,
+  .karma-log-form {
+    grid-template-columns: 1fr;
+  }
+
+  .karma-log-note-field {
+    grid-column: auto;
+  }
+
+  .karma-log-form .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .karma-log-note {
+    flex-basis: 100%;
+    padding-left: 0;
+  }
+}
