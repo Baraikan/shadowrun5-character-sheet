@@ -178,7 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.22, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.22', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.23, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.23', JSON.stringify({ version: initial.version }));
   check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
@@ -3107,18 +3107,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.22';
+    window.__updaterMockRelease.tag_name = 'v1.23';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.22 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.22' && updaterCurrent.currentVersion === '1.22' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.22'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.23 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.23' && updaterCurrent.currentVersion === '1.23' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.23'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.22' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.23' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');
