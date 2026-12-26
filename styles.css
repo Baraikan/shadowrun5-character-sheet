@@ -7454,6 +7454,7 @@ textarea::placeholder {
   .life-region-list,
   .life-module-grid {
     display: grid;
+    align-items: start;
     gap: 6px;
   }
 
@@ -9464,5 +9465,143 @@ textarea::placeholder {
 @media screen and (max-width: 560px) {
   .bonus-toggle {
     margin-left: auto;
+  }
+}
+
+/* Life Modules: per-option expandable full bonus breakdown. */
+@media screen {
+  .life-option-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .life-option-card > .life-option {
+    flex: 1;
+  }
+
+  .life-bonus-details {
+    overflow: hidden;
+    background: rgba(var(--wash-rgb), 0.02);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+
+  .life-bonus-details > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 9px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+
+  .life-bonus-details > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .life-bonus-details > summary::before {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    border-right: 1.5px solid var(--acid);
+    border-bottom: 1.5px solid var(--acid);
+    content: "";
+    transform: rotate(-45deg);
+    transition: transform 120ms ease;
+  }
+
+  .life-bonus-details[open] > summary::before {
+    transform: rotate(45deg) translateY(-2px);
+  }
+
+  .life-bonus-details > summary:hover {
+    background: rgba(var(--wash-rgb), 0.045);
+  }
+
+  .life-bonus-details > summary .badge {
+    margin-left: auto;
+  }
+
+  .life-bonus-toggle-close {
+    display: none;
+  }
+
+  .life-bonus-details[open] .life-bonus-toggle-open {
+    display: none;
+  }
+
+  .life-bonus-details[open] .life-bonus-toggle-close {
+    display: inline;
+  }
+
+  .life-bonus-body {
+    display: grid;
+    gap: 8px;
+    padding: 0 9px 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .life-bonus-group h4 {
+    margin: 9px 0 5px;
+    color: var(--dim);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.25;
+    text-transform: uppercase;
+  }
+
+  .life-bonus-group h4 .badge {
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+
+  .life-bonus-group ul {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .life-bonus-group li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  .life-bonus-group li > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .life-bonus-group li > strong {
+    flex: none;
+    color: var(--acid);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .life-bonus-group[data-life-bonus-group="choices"] li {
+    display: block;
+    color: var(--text);
+  }
+
+  .life-bonus-group[data-life-bonus-group="qualities"] li > strong {
+    color: var(--amber);
   }
 }

@@ -3813,17 +3813,45 @@
     return { ...grant, selected };
   }
 
-  function lifeSummaryShort(option, limit = 3) {
+  function lifeSignedValue(value) {
+    const amount = num(value, 0);
+    return `${amount >= 0 ? '+' : '−'}${fmt(Math.abs(amount))}`;
+  }
+
+  function lifeSummaryParts(option) {
     const effects = mergeLifeEffects(option.fixed);
     const parts = [];
-    for (const [key, value] of Object.entries(effects.attrs)) parts.push(`${ATTR_LABELS[key]} +${fmt(value)}`);
-    for (const [name, value] of Object.entries(effects.groups)) parts.push(`Группа «${name}» +${fmt(value)}`);
-    for (const [name, value] of Object.entries(effects.skills)) parts.push(`${name} +${fmt(value)}`);
-    for (const entry of effects.knowledge) parts.push(`Знание: ${entry.name} +${fmt(entry.rating)}`);
-    for (const entry of effects.languages) parts.push(`${entry.native ? 'Родной язык' : 'Язык'}: ${entry.name}${entry.native ? '' : ` +${fmt(entry.rating)}`}`);
+    for (const [key, value] of Object.entries(effects.attrs)) parts.push(`${ATTR_LABELS[key] || key} ${lifeSignedValue(value)}`);
+    for (const [name, value] of Object.entries(effects.groups)) parts.push(`Группа «${name}» ${lifeSignedValue(value)}`);
+    for (const [name, value] of Object.entries(effects.skills)) if (num(value, 0) !== 0) parts.push(`${name} ${lifeSignedValue(value)}`);
+    for (const [name, spec] of Object.entries(effects.specs || {})) parts.push(`${name}: специализация «${spec}»`);
+    for (const entry of effects.knowledge) parts.push(`Знание: ${entry.name} ${lifeSignedValue(entry.rating)}`);
+    for (const entry of effects.languages) parts.push(`${entry.native ? 'Родной язык' : 'Язык'}: ${entry.name}${entry.native ? '' : ` ${lifeSignedValue(entry.rating)}`}`);
     for (const entry of effects.qualities) parts.push(`${entry.name} (${fmt(entry.karma)})`);
     for (const choice of option.choices || []) parts.push(choice.label);
+    return parts;
+  }
+
+  function lifeSummaryShort(option, limit = 3) {
+    const parts = lifeSummaryParts(option);
     return parts.slice(0, limit).join(' · ') + (parts.length > limit ? ` · ещё ${parts.length - limit}` : '');
+  }
+
+  function lifeBonusGroups(option) {
+    const effects = mergeLifeEffects(option.fixed);
+    const groups = [];
+    const add = (key, title, items) => {
+      if (items.length) groups.push({ key, title, items });
+    };
+    add('attrs', 'Атрибуты', Object.entries(effects.attrs).filter(([, value]) => num(value, 0) !== 0).map(([key, value]) => ({ label: ATTR_LABELS[key] || key, value: lifeSignedValue(value) })));
+    add('skills', 'Навыки', Object.entries(effects.skills).filter(([, value]) => num(value, 0) !== 0).map(([name, value]) => ({ label: name, value: lifeSignedValue(value) })));
+    add('groups', 'Группы навыков', Object.entries(effects.groups).filter(([, value]) => num(value, 0) !== 0).map(([name, value]) => ({ label: `«${name}»`, value: lifeSignedValue(value) })));
+    add('specs', 'Специализации', Object.entries(effects.specs || {}).map(([name, spec]) => ({ label: name, value: `«${spec}»` })));
+    add('knowledge', 'Знания', effects.knowledge.map(entry => ({ label: entry.category ? `${entry.name} · ${entry.category}` : entry.name, value: lifeSignedValue(entry.rating) })));
+    add('languages', 'Языки', effects.languages.map(entry => ({ label: entry.name, value: entry.native ? 'родной язык' : lifeSignedValue(entry.rating) })));
+    add('qualities', 'Качества', effects.qualities.map(entry => ({ label: entry.name, value: `${entry.polarity === 'negative' ? 'недостаток' : entry.polarity === 'positive' ? 'достоинство' : 'качество'} · ${fmt(entry.karma)} Кармы` })));
+    add('choices', 'Выборы', (option.choices || []).map(choice => ({ label: choice.label, value: '' })));
+    return groups;
   }
 
   function lifeBaselineQualities(grant) {
@@ -5473,10 +5501,22 @@
   }
 
   function lifeOptionButtonHtml(option, selected, multiple = false) {
-    return `<button class="life-option${selected ? ' is-selected' : ''}" type="button" role="${multiple ? 'checkbox' : 'radio'}" aria-checked="${selected}" data-action="select-life-module" data-life-stage="${esc(option.stage)}" data-life-option="${esc(option.id)}">
-      <span class="life-option-title">${esc(option.title)}</span>
-      <span class="life-option-summary">${esc(lifeSummaryShort(option, 3))}</span>
-    </button>`;
+    const parts = lifeSummaryParts(option);
+    const groups = parts.length > 3 ? lifeBonusGroups(option) : [];
+    const details = parts.length > 3 ? `<details class="life-bonus-details" data-life-bonus-details="${esc(option.id)}">
+      <summary title="Показать полный список бонусов модуля"><span class="life-bonus-toggle-open">Все бонусы</span><span class="life-bonus-toggle-close">Свернуть</span><span class="badge">${parts.length}</span></summary>
+      <div class="life-bonus-body">${groups.map(group => `<section class="life-bonus-group" data-life-bonus-group="${esc(group.key)}">
+        <h4>${esc(group.title)} <span class="badge">${group.items.length}</span></h4>
+        <ul>${group.items.map(item => `<li><span>${esc(item.label)}</span>${item.value ? ` <strong>${esc(item.value)}</strong>` : ''}</li>`).join('')}</ul>
+      </section>`).join('')}</div>
+    </details>` : '';
+    return `<div class="life-option-card" data-life-option-card="${esc(option.id)}">
+      <button class="life-option${selected ? ' is-selected' : ''}" type="button" role="${multiple ? 'checkbox' : 'radio'}" aria-checked="${selected}" data-action="select-life-module" data-life-stage="${esc(option.stage)}" data-life-option="${esc(option.id)}">
+        <span class="life-option-title">${esc(option.title)}</span>
+        <span class="life-option-summary">${esc(lifeSummaryShort(option, 3))}</span>
+      </button>
+      ${details}
+    </div>`;
   }
 
   function lifeActiveSkillNames() {

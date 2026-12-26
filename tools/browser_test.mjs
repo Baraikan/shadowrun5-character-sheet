@@ -1250,6 +1250,27 @@ async function testFlow() {
     return { method: c.creation.method, type: c.creation.type, budget: budget?.dataset.lifeBudget || '', spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', regions: document.querySelectorAll('.life-option[data-life-stage="nationality"]').length, countries: document.querySelectorAll('#lifeStage-nationality .life-country').length, russiaRegions: [...document.querySelectorAll('#lifeStage-nationality .life-country')].find(node => node.querySelector('.life-country-head strong')?.textContent.trim() === 'Россия')?.querySelectorAll('.life-option').length || 0, childhood: document.querySelectorAll('.life-option[data-life-stage="childhood"]').length, youth: document.querySelectorAll('.life-option[data-life-stage="youth"]').length, education: document.querySelectorAll('.life-option[data-life-stage="education"]').length, career: document.querySelectorAll('.life-option[data-life-stage="career"]').length, stages: document.querySelectorAll('.life-stage').length, overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
   check('Модули Жизни: чистый лист с 750 Кармы, 27 регионами (включая российские) и полным каталогом всех пяти этапов', lifeStart.method === 'life' && lifeStart.type === 'mundane' && lifeStart.budget === '750' && lifeStart.spent === '0' && lifeStart.remaining === '750' && lifeStart.regions === 27 && lifeStart.countries === 5 && lifeStart.russiaRegions === 7 && lifeStart.childhood === 7 && lifeStart.youth === 16 && lifeStart.education === 73 && lifeStart.career === 71 && lifeStart.stages === 5 && lifeStart.overflow <= 1, JSON.stringify(lifeStart));
+  const lifeBonusBefore = await evaluate(`(() => {
+    const card = document.querySelector('.life-option-card[data-life-option-card="arcology"]');
+    const details = card?.querySelector('.life-bonus-details');
+    return { card: Boolean(card), optionButton: Boolean(card?.querySelector('.life-option[data-life-option="arcology"]')), detailsTag: details?.tagName || '', open: details?.open ?? null, badge: details?.querySelector('summary .badge')?.textContent.trim() || '', label: details?.querySelector('summary .life-bonus-toggle-open')?.textContent.trim() || '', summary: card?.querySelector('.life-option-summary')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('У модуля с длинным списком бонусов есть раскрывающий «Все бонусы» со счётчиком, а краткая подпись по-прежнему показывает «ещё N»', lifeBonusBefore.card && lifeBonusBefore.optionButton && lifeBonusBefore.detailsTag === 'DETAILS' && lifeBonusBefore.open === false && lifeBonusBefore.badge === '7' && lifeBonusBefore.label === 'Все бонусы' && lifeBonusBefore.summary.includes('ещё 4'), JSON.stringify(lifeBonusBefore));
+  await evaluate("document.querySelector('.life-option-card[data-life-option-card=\"arcology\"] .life-bonus-details > summary')?.click()");
+  await sleep(140);
+  const lifeBonusExpanded = await evaluate(`(() => {
+    const card = document.querySelector('.life-option-card[data-life-option-card="arcology"]');
+    const details = card?.querySelector('.life-bonus-details');
+    const groups = {};
+    for (const group of card?.querySelectorAll('.life-bonus-group') || []) {
+      groups[group.dataset.lifeBonusGroup || ''] = [...group.querySelectorAll('li')].map(item => item.textContent.replace(/\\s+/g, ' ').trim());
+    }
+    return { open: details?.open ?? null, groupKeys: Object.keys(groups), groups, selected: Boolean(card?.querySelector('.life-option.is-selected')), bodyHeight: Math.round(details?.querySelector('.life-bonus-body')?.getBoundingClientRect().height || 0) };
+  })()`);
+  check('Раскрытые бонусы «Жизни в аркологии» показывают все 7 пунктов по категориям и не выбирают модуль случайно', lifeBonusExpanded.open === true && lifeBonusExpanded.bodyHeight > 0 && !lifeBonusExpanded.selected && lifeBonusExpanded.groupKeys.join(',') === ['attrs', 'skills', 'groups', 'knowledge', 'qualities'].join(',') && JSON.stringify(lifeBonusExpanded.groups.attrs) === JSON.stringify(['Логика +1', 'Харизма +1']) && JSON.stringify(lifeBonusExpanded.groups.skills) === JSON.stringify(['Этикет +2', 'Проницательность +1']) && JSON.stringify(lifeBonusExpanded.groups.groups) === JSON.stringify(['«Электроника» +2']) && JSON.stringify(lifeBonusExpanded.groups.knowledge) === JSON.stringify(['Корпорация · Академическое +3']) && JSON.stringify(lifeBonusExpanded.groups.qualities) === JSON.stringify(['Ограниченный корпоративный ГРЕх недостаток · 15 Кармы']), JSON.stringify(lifeBonusExpanded));
+  await evaluate("document.querySelector('.life-option-card[data-life-option-card=\"arcology\"]')?.scrollIntoView({ block: 'center' })");
+  await sleep(120);
+  await screenshot('102-life-module-bonuses.png');
   await click('.life-option[data-life-option="nat-russia-moscow"]');
   await sleep(180);
   const russiaOrigin = await evaluate(`(() => {
@@ -1305,6 +1326,14 @@ async function testFlow() {
     return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', logic: c.attributes.logic, charisma: c.attributes.charisma, computers: skill('Компьютеры'), software: skill('Софт'), chemistry: skill('Химия'), group: group?.rating ?? null, age17: (budget?.textContent || '').includes('Возраст: 17 лет'), missing: [...document.querySelectorAll('#mainContent .warning-box')].some(node => node.textContent.includes('заполните выборы')) };
   })()`);
   check('Юность: «Средняя школа» стоит 50 Кармы, поднимает возраст до 17 и добавляет атрибуты, навыки и группу', lifeYouth.spent === '105' && lifeYouth.remaining === '645' && lifeYouth.logic === 4 && lifeYouth.charisma === 3 && lifeYouth.computers === 3 && lifeYouth.software === 2 && lifeYouth.chemistry === 1 && lifeYouth.group === 1 && lifeYouth.age17 && lifeYouth.missing, JSON.stringify(lifeYouth));
+  const highschoolBonusDetails = await evaluate(`(() => {
+    const card = document.querySelector('.life-option-card[data-life-option-card="highschool"]');
+    const details = card?.querySelector('.life-bonus-details');
+    const groups = {};
+    for (const group of card?.querySelectorAll('.life-bonus-group') || []) groups[group.dataset.lifeBonusGroup || ''] = [...group.querySelectorAll('li')].map(item => item.textContent.replace(/\\s+/g, ' ').trim());
+    return { badge: details?.querySelector('summary .badge')?.textContent.trim() || '', choices: groups.choices || [], groups: Object.keys(groups), summary: card?.querySelector('.life-option-summary')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('В развёртке «Средней школы» видны все четыре выбора и полный список из 10 пунктов, даже если краткая подпись их не помещает', highschoolBonusDetails.badge === '10' && highschoolBonusDetails.choices.length === 4 && highschoolBonusDetails.choices.includes('Академические знания: [Любое] (+1)') && highschoolBonusDetails.choices.includes('Языки (+1)') && highschoolBonusDetails.choices.includes('Уличные знания: [Родной город] (+1)') && highschoolBonusDetails.groups.includes('choices') && highschoolBonusDetails.summary.includes('ещё 7'), JSON.stringify(highschoolBonusDetails));
   await setValue('input[data-life-option="highschool"][data-life-choice-id="academicA"]', 'История', 'change');
   await sleep(130);
   await setValue('input[data-life-option="highschool"][data-life-choice-id="academicB"]', 'Политология', 'change');
@@ -1343,6 +1372,13 @@ async function testFlow() {
     return { spent: budget?.dataset.lifeSpent || '', remaining: budget?.dataset.lifeRemaining || '', age19: (budget?.textContent || '').includes('Возраст: 19 лет'), logic: c.attributes.logic, willpower: c.attributes.willpower, artisan: skill('Умелец'), firstAid: skill('Первая Помощь')?.rating ?? null, mechanic: skill('Промышленная Механика')?.rating ?? null, buildings: c.knowledge.find(entry => entry.name === 'Здания')?.rating ?? null, groupOpen };
   })()`);
   check('Образование: «Архитектура» муниципального колледжа — 55 Кармы, 2 года, Умелец с рисованием и академические Здания +5', lifeEducation.spent === '160' && lifeEducation.remaining === '590' && lifeEducation.age19 && lifeEducation.logic === 5 && lifeEducation.willpower === 2 && lifeEducation.artisan?.rating === 0 && lifeEducation.artisan?.spec === 'Рисование' && lifeEducation.firstAid === 1 && lifeEducation.mechanic === 1 && lifeEducation.buildings === 5 && lifeEducation.groupOpen === 1, JSON.stringify(lifeEducation));
+  const architectureBonusDetails = await evaluate(`(() => {
+    const card = document.querySelector('.life-option-card[data-life-option-card="edu-community-college-architecture"]');
+    const details = card?.querySelector('.life-bonus-details');
+    const read = key => [...(card?.querySelectorAll('[data-life-bonus-group="' + key + '"] li') || [])].map(item => item.textContent.replace(/\\s+/g, ' ').trim());
+    return { badge: details?.querySelector('summary .badge')?.textContent.trim() || '', specs: read('specs'), skills: read('skills'), knowledge: read('knowledge') };
+  })()`);
+  check('Развёртка «Архитектуры» показывает специализацию «Умелец: Рисование», не выдавая нулевой рейтинг навыка за бонус', architectureBonusDetails.badge === '6' && JSON.stringify(architectureBonusDetails.specs) === JSON.stringify(['Умелец «Рисование»']) && architectureBonusDetails.skills.includes('Первая Помощь +1') && architectureBonusDetails.skills.includes('Промышленная Механика +1') && !architectureBonusDetails.skills.some(item => item.startsWith('Умелец')) && JSON.stringify(architectureBonusDetails.knowledge) === JSON.stringify(['Здания · Академическое +5']), JSON.stringify(architectureBonusDetails));
   await click('.life-option[data-life-option="edu-community-college-metahumanities"]');
   await sleep(200);
   const lifeEduPoolStart = await evaluate(`(() => {
