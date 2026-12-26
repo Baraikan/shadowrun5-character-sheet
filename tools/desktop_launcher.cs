@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -21,6 +22,10 @@ namespace ShadowrunSheetLauncher
         private static TcpListener listener;
         private static volatile bool running = true;
         private static readonly string debugLogPath = Environment.GetEnvironmentVariable("SR5_DEBUG_LOG");
+        private static readonly object updateSync = new object();
+        private static string activeBrowserProfile = "";
+        private static volatile string stagedUpdatePath = "";
+        private static volatile string stagedUpdateVersion = "";
 
         private static void Log(string message)
         {
@@ -35,6 +40,7 @@ namespace ShadowrunSheetLauncher
             try
             {
                 Application.EnableVisualStyles();
+                if (args.Length >= 3 && args[0] == "--apply-update") return ApplyUpdate(args[1], args[2]);
                 Log("main start");
 
                 string browser = FindBrowser();
@@ -60,6 +66,7 @@ namespace ShadowrunSheetLauncher
                     : (browserPathLower.Contains("opera") ? "opera" : "edge");
                 string profile = Path.Combine(storage, "browser-profile-" + browserKey);
                 Directory.CreateDirectory(profile);
+                activeBrowserProfile = profile;
 
                 LoadAssets();
 
@@ -258,6 +265,29 @@ namespace ShadowrunSheetLauncher
                         HandleSaveJson(stream, lines, request, method, buffer, total);
                         return;
                     }
+                    if (path == "/__update/download")
+                    {
+                        HandleUpdateDownload(stream, lines, method);
+                        return;
+                    }
+                    if (path == "/__update/install")
+                    {
+                        HandleUpdateInstall(stream, method);
+                        return;
+                    }
+                    if (path == "/__update/status")
+                    {
+                        bool staged;
+                        string stagedVersion;
+                        lock (updateSync)
+                        {
+                            staged = !String.IsNullOrEmpty(stagedUpdatePath) && File.Exists(stagedUpdatePath);
+                            stagedVersion = staged ? stagedUpdateVersion : "";
+                        }
+                        string payload = "{\"ok\":true,\"supported\":true,\"staged\":" + (staged ? "true" : "false") + ",\"version\":\"" + JsonEscape(stagedVersion) + "\"}";
+                        WriteHttpResponse(stream, 200, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(payload));
+                        return;
+                    }
 
                     byte[] body;
                     string contentType;
@@ -397,6 +427,307 @@ namespace ShadowrunSheetLauncher
                 if (!File.Exists(candidate)) return candidate;
             }
             return Path.Combine(directory, stem + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + extension);
+        }
+
+        private static string ResolveUpdateDir()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!String.IsNullOrEmpty(local))
+            {
+                try
+                {
+                    string candidate = Path.Combine(local, "ShadowrunSheet5", "updates");
+                    Directory.CreateDirectory(candidate);
+                    return candidate;
+                }
+                catch { }
+            }
+            try
+            {
+                string fallback = Path.Combine(Path.GetTempPath(), "ShadowrunSheet5", "updates");
+                Directory.CreateDirectory(fallback);
+                return fallback;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string HeaderValue(string[] lines, string name)
+        {
+            for (int index = 1; index < lines.Length; index++)
+            {
+                string line = lines[index];
+                if (line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))
+                {
+                    return line.Substring(line.IndexOf(':') + 1).Trim();
+                }
+            }
+            return "";
+        }
+
+        private static string DecodeHeader(string value)
+        {
+            try { return Uri.UnescapeDataString(value ?? ""); }
+            catch { return value ?? ""; }
+        }
+
+        private static bool IsAllowedUpdateHost(string host)
+        {
+            string normalized = (host ?? "").ToLowerInvariant();
+            return normalized == "github.com"
+                || normalized.EndsWith(".github.com", StringComparison.Ordinal)
+                || normalized.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
+        }
+
+        private static bool IsHexString(string value, int expectedLength)
+        {
+            if (String.IsNullOrEmpty(value) || value.Length != expectedLength) return false;
+            foreach (char c in value)
+            {
+                bool digit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!digit) return false;
+            }
+            return true;
+        }
+
+        private static bool IsSafeVersion(string value)
+        {
+            if (String.IsNullOrEmpty(value) || value.Length > 40) return false;
+            foreach (char c in value)
+            {
+                if (!(Char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_')) return false;
+            }
+            return true;
+        }
+
+        private static string Sha256File(string path)
+        {
+            using (SHA256 hash = SHA256.Create())
+            using (FileStream file = File.OpenRead(path))
+            {
+                byte[] digest = hash.ComputeHash(file);
+                StringBuilder builder = new StringBuilder(digest.Length * 2);
+                foreach (byte value in digest) builder.Append(value.ToString("x2"));
+                return builder.ToString();
+            }
+        }
+
+        private static void HandleUpdateDownload(NetworkStream stream, string[] lines, string method)
+        {
+            string contentType = "application/json; charset=utf-8";
+            if (method != "POST")
+            {
+                WriteHttpResponse(stream, 405, contentType, JsonError("Для скачивания обновления нужен POST"));
+                return;
+            }
+            string url = DecodeHeader(HeaderValue(lines, "X-SR5-Update-Url"));
+            string sha256 = HeaderValue(lines, "X-SR5-Update-Sha256").ToLowerInvariant();
+            string version = HeaderValue(lines, "X-SR5-Update-Version");
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)
+                || uri.Scheme != Uri.UriSchemeHttps
+                || !IsAllowedUpdateHost(uri.Host)
+                || !uri.AbsolutePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteHttpResponse(stream, 400, contentType, JsonError("Ссылка обновления должна вести на EXE-файл релиза GitHub по HTTPS"));
+                return;
+            }
+            if (!IsHexString(sha256, 64))
+            {
+                WriteHttpResponse(stream, 400, contentType, JsonError("Не передана корректная контрольная сумма SHA-256"));
+                return;
+            }
+            if (!IsSafeVersion(version)) version = "update";
+
+            string directory = ResolveUpdateDir();
+            if (String.IsNullOrEmpty(directory))
+            {
+                WriteHttpResponse(stream, 500, contentType, JsonError("Нет доступной папки для загрузки обновления"));
+                return;
+            }
+            string target = Path.Combine(directory, "pending-update.exe");
+            string temporary = target + ".download";
+            try
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                using (WebClient client = new WebClient())
+                {
+                    client.Headers[HttpRequestHeader.UserAgent] = "ShadowrunSheet5-Updater/1.0";
+                    client.DownloadFile(uri, temporary);
+                }
+                string actual = Sha256File(temporary);
+                if (!String.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Контрольная сумма скачанного файла не совпала");
+                }
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(temporary, target);
+                lock (updateSync)
+                {
+                    stagedUpdatePath = target;
+                    stagedUpdateVersion = version;
+                }
+                string payload = "{\"ok\":true,\"version\":\"" + JsonEscape(version) + "\",\"size\":" + new FileInfo(target).Length.ToString() + "}";
+                WriteHttpResponse(stream, 200, contentType, Encoding.UTF8.GetBytes(payload));
+            }
+            catch (Exception error)
+            {
+                try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
+                WriteHttpResponse(stream, 500, contentType, JsonError("Не удалось скачать обновление: " + error.Message));
+            }
+        }
+
+        private static void HandleUpdateInstall(NetworkStream stream, string method)
+        {
+            string contentType = "application/json; charset=utf-8";
+            if (method != "POST")
+            {
+                WriteHttpResponse(stream, 405, contentType, JsonError("Для установки обновления нужен POST"));
+                return;
+            }
+            string staged;
+            lock (updateSync) { staged = stagedUpdatePath; }
+            if (String.IsNullOrEmpty(staged) || !File.Exists(staged))
+            {
+                WriteHttpResponse(stream, 400, contentType, JsonError("Скачанное обновление не найдено"));
+                return;
+            }
+            try
+            {
+                string currentExe = Process.GetCurrentProcess().MainModule.FileName;
+                int currentPid = Process.GetCurrentProcess().Id;
+                ProcessStartInfo start = new ProcessStartInfo();
+                start.FileName = staged;
+                start.Arguments = "--apply-update \"" + currentExe.Replace("\"", "\\\"") + "\" " + currentPid.ToString();
+                start.WorkingDirectory = Path.GetDirectoryName(staged);
+                start.UseShellExecute = false;
+                Process helper = Process.Start(start);
+                if (helper == null) throw new InvalidOperationException("Не удалось запустить установщик обновления");
+                WriteHttpResponse(stream, 200, contentType, Encoding.UTF8.GetBytes("{\"ok\":true,\"restarting\":true}"));
+                Thread closer = new Thread(delegate()
+                {
+                    Thread.Sleep(900);
+                    running = false;
+                    try { if (listener != null) listener.Stop(); } catch { }
+                    CloseAppBrowser();
+                    Thread.Sleep(5000);
+                    Environment.Exit(0);
+                });
+                closer.IsBackground = true;
+                closer.Start();
+            }
+            catch (Exception error)
+            {
+                WriteHttpResponse(stream, 500, contentType, JsonError("Не удалось установить обновление: " + error.Message));
+            }
+        }
+
+        private static void CloseAppBrowser()
+        {
+            string profile = activeBrowserProfile;
+            if (String.IsNullOrEmpty(profile)) return;
+            Log("closing app browser");
+            try
+            {
+                using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(
+                    "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='msedge.exe' OR Name='chrome.exe' OR Name='opera.exe' OR Name='opera_gx.exe'"))
+                using (ManagementObjectCollection results = searcher.Get())
+                {
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        string commandLine = Convert.ToString(item["CommandLine"]);
+                        if (String.IsNullOrEmpty(commandLine)
+                            || commandLine.IndexOf(profile, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        try
+                        {
+                            int processId = Convert.ToInt32(item["ProcessId"]);
+                            Process browser = Process.GetProcessById(processId);
+                            if (!browser.HasExited) browser.CloseMainWindow();
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            Thread.Sleep(1500);
+            try
+            {
+                using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(
+                    "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='msedge.exe' OR Name='chrome.exe' OR Name='opera.exe' OR Name='opera_gx.exe'"))
+                using (ManagementObjectCollection results = searcher.Get())
+                {
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        string commandLine = Convert.ToString(item["CommandLine"]);
+                        if (String.IsNullOrEmpty(commandLine)
+                            || commandLine.IndexOf(profile, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        try
+                        {
+                            int processId = Convert.ToInt32(item["ProcessId"]);
+                            Process browser = Process.GetProcessById(processId);
+                            if (!browser.HasExited) browser.Kill();
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static int ApplyUpdate(string targetPath, string oldPidText)
+        {
+            try
+            {
+                int oldPid = 0;
+                Int32.TryParse(oldPidText, out oldPid);
+                if (oldPid > 0)
+                {
+                    DateTime deadline = DateTime.UtcNow.AddSeconds(45);
+                    while (DateTime.UtcNow < deadline)
+                    {
+                        bool alive = false;
+                        try
+                        {
+                            Process previous = Process.GetProcessById(oldPid);
+                            alive = !previous.HasExited;
+                        }
+                        catch { alive = false; }
+                        if (!alive) break;
+                        Thread.Sleep(250);
+                    }
+                }
+                string source = Process.GetCurrentProcess().MainModule.FileName;
+                bool copied = false;
+                Exception lastError = null;
+                for (int attempt = 0; attempt < 120 && !copied; attempt++)
+                {
+                    try
+                    {
+                        File.Copy(source, targetPath, true);
+                        copied = true;
+                    }
+                    catch (Exception error)
+                    {
+                        lastError = error;
+                        Thread.Sleep(250);
+                    }
+                }
+                if (!copied) throw new IOException("Не удалось заменить файл программы" + (lastError == null ? "" : ": " + lastError.Message));
+                ProcessStartInfo start = new ProcessStartInfo();
+                start.FileName = targetPath;
+                start.WorkingDirectory = Path.GetDirectoryName(targetPath);
+                start.UseShellExecute = false;
+                Process.Start(start);
+                return 0;
+            }
+            catch (Exception error)
+            {
+                ShowError("Не удалось установить обновление:\n" + error.Message);
+                return 1;
+            }
         }
 
         private static void HandleSaveJson(NetworkStream stream, string[] lines, string request, string method, byte[] initial, int initialLength)

@@ -301,5 +301,30 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            if (url == null) return;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        String target = url.trim();
+                        if (!target.startsWith("https://github.com/")
+                            && !target.startsWith("https://objects.githubusercontent.com/")
+                            && !target.startsWith("https://release-assets.githubusercontent.com/")) {
+                            Toast.makeText(MainActivity.this, "Недопустимая ссылка обновления", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(target));
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(intent);
+                    } catch (Exception error) {
+                        Toast.makeText(MainActivity.this,
+                            "Не удалось открыть ссылку на обновление", Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }
     }
 }

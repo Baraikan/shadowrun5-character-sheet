@@ -178,7 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.21, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.21', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.22, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.22', JSON.stringify({ version: initial.version }));
   check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
@@ -3066,6 +3066,88 @@ async function testFlow() {
     };
   })()`);
   check('Ручная поправка показана отдельным источником, складывается с авто, а совпадение целей вызывает предупреждение о двойном счёте', manualOverlap.warning.includes('Автобонусы уже учтены') && manualOverlap.warning.includes('Реакция: вручную +1') && manualOverlap.manualCount === 1 && manualOverlap.manual[0].target === 'attr:reaction' && manualOverlap.manual[0].effect === 'Реакция +1' && manualOverlap.manual[0].source === 'Вручную' && manualOverlap.manual[0].detail.includes('Колонка «Бонус»') && manualOverlap.reactionPool === '6', JSON.stringify(manualOverlap));
+
+  // --- GitHub Releases updater: startup/manual check, banner, checksum handoff, staged install and Android link ---
+  const updateMockHash = 'a'.repeat(64);
+  const updateMockExeUrl = 'https://github.com/Baraikan/shadowrun5-character-sheet/releases/download/v1.99/ShadowrunSheet5.exe';
+  const updateMockApkUrl = 'https://github.com/Baraikan/shadowrun5-character-sheet/releases/download/v1.99/ShadowrunSheet5.apk';
+  const updateMockSumsUrl = 'https://github.com/Baraikan/shadowrun5-character-sheet/releases/download/v1.99/SHA256SUMS.txt';
+  const updateMockRelease = {
+    tag_name: 'v1.99',
+    name: 'Обновление 1.99',
+    body: '## Что нового\n- Проверка обновлений из GitHub.\n- Безопасная загрузка EXE.',
+    html_url: 'https://github.com/Baraikan/shadowrun5-character-sheet/releases/tag/v1.99',
+    published_at: '2026-12-26T18:00:00Z',
+    assets: [
+      { name: 'Шадоуран Жить пожить.exe', browser_download_url: updateMockExeUrl, size: 2200000 },
+      { name: 'Шадоуран Жить пожить.apk', browser_download_url: updateMockApkUrl, size: 400000 },
+      { name: 'SHA256SUMS.txt', browser_download_url: updateMockSumsUrl, size: 180 },
+    ],
+  };
+  const updateMockSums = `${updateMockHash}  Шадоуран Жить пожить.exe\n${'b'.repeat(64)}  Шадоуран Жить пожить.apk\n`;
+  await evaluate(`(() => {
+    window.__updaterOriginalFetch = window.fetch.bind(window);
+    window.__updaterMockRelease = ${JSON.stringify(updateMockRelease)};
+    window.__updaterMockSums = ${JSON.stringify(updateMockSums)};
+    window.__updaterTest = { calls: [] };
+    window.fetch = function(url, options) {
+      const target = String(url);
+      const method = options && options.method ? options.method : 'GET';
+      const headers = options && options.headers ? options.headers : {};
+      window.__updaterTest.calls.push({ url: target, method, headers });
+      if (target === 'https://api.github.com/repos/Baraikan/shadowrun5-character-sheet/releases/latest') {
+        return Promise.resolve(new Response(JSON.stringify(window.__updaterMockRelease), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (target.endsWith('/SHA256SUMS.txt')) return Promise.resolve(new Response(window.__updaterMockSums, { status: 200 }));
+      if (target === '/__update/download') return Promise.resolve(new Response(JSON.stringify({ ok: true, version: '1.99' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (target === '/__update/install') return Promise.resolve(new Response(JSON.stringify({ ok: true, restarting: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      return window.__updaterOriginalFetch(url, options);
+    };
+    window.__SR5_FORCE_DESKTOP_EXPORT__ = true;
+    return true;
+  })()`);
+  const updaterCurrent = await evaluate(`(async () => {
+    window.__updaterMockRelease.tag_name = 'v1.22';
+    const state = await window.SR5Updater.check({ manual: true });
+    return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
+  })()`);
+  check('Проверка обновлений считает текущую 1.22 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.22' && updaterCurrent.currentVersion === '1.22' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.22'), JSON.stringify(updaterCurrent));
+  const updaterAvailable = await evaluate(`(async () => {
+    window.__updaterMockRelease.tag_name = 'v1.99';
+    const state = await window.SR5Updater.check({ manual: true });
+    const banner = document.getElementById('updateBanner');
+    return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
+  })()`);
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.22' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
+  await sleep(160);
+  await screenshot('103-github-update-banner.png');
+  await click('[data-action="update-download"]');
+  await waitFor("window.SR5Updater.state.status === 'ready'", 'GitHub update staged');
+  const updaterReady = await evaluate(`(() => {
+    const banner = document.getElementById('updateBanner');
+    const calls = window.__updaterTest.calls;
+    const download = calls.find(call => call.url === '/__update/download');
+    const checksum = calls.find(call => call.url.endsWith('/SHA256SUMS.txt'));
+    return { status: window.SR5Updater.state.status, actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', sidebar: document.getElementById('updateCheckText')?.textContent || '', downloadMethod: download?.method || '', sentUrl: download?.headers?.['X-SR5-Update-Url'] || '', expectedEncodedUrl: encodeURIComponent(${JSON.stringify(updateMockExeUrl)}), sentSha: download?.headers?.['X-SR5-Update-Sha256'] || '', sentVersion: download?.headers?.['X-SR5-Update-Version'] || '', checksumFetched: Boolean(checksum), error: window.SR5Updater.state.error };
+  })()`);
+  check('«Скачать и обновить» получает SHA-256 из релиза, передаёт лаунчеру защищённую ссылку, хэш и версию и переходит к «Установить и перезапустить»', updaterReady.status === 'ready' && updaterReady.actions.includes('Установить и перезапустить') && updaterReady.actions.includes('Позже') && updaterReady.summary === 'Обновление скачано и проверено. Можно установить и перезапустить приложение.' && updaterReady.sidebar === 'Обновление 1.99 готово' && updaterReady.downloadMethod === 'POST' && updaterReady.sentUrl === updaterReady.expectedEncodedUrl && updaterReady.sentSha === updateMockHash && updaterReady.sentVersion === '1.99' && updaterReady.checksumFetched && !updaterReady.error, JSON.stringify(updaterReady));
+  await click('[data-action="update-install"]');
+  await waitFor("window.SR5Updater.state.status === 'installing'", 'GitHub update install requested');
+  const updaterInstalling = await evaluate(`(() => { const banner = document.getElementById('updateBanner'); return { status: window.SR5Updater.state.status, actionsText: banner?.querySelector('.update-banner-actions')?.textContent.trim() || '', busy: banner?.classList.contains('is-busy') || false, summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', installCalls: window.__updaterTest.calls.filter(call => call.url === '/__update/install' && call.method === 'POST').length, sidebarDisabled: document.getElementById('updateCheckButton')?.disabled || false }; })()`);
+  check('«Установить и перезапустить» вызывает нативный установщик лаунчера и показывает состояние перезапуска', updaterInstalling.status === 'installing' && updaterInstalling.busy && updaterInstalling.summary === 'Перезапускаем приложение…' && updaterInstalling.actionsText.includes('Перезапуск…') && updaterInstalling.installCalls === 1 && updaterInstalling.sidebarDisabled, JSON.stringify(updaterInstalling));
+  const updaterAndroid = await evaluate(`(async () => {
+    window.SR5Updater.state.status = 'available';
+    delete window.__SR5_FORCE_DESKTOP_EXPORT__;
+    window.SR5Android = { lastUrl: '', openExternal(url) { this.lastUrl = url; } };
+    await window.SR5Updater.check({ manual: true });
+    const button = document.querySelector('#updateBanner [data-action="update-download"]');
+    const label = button?.textContent.trim() || '';
+    button?.click();
+    return { label, opened: window.SR5Android.lastUrl, expected: ${JSON.stringify(updateMockApkUrl)}, status: window.SR5Updater.state.status };
+  })()`);
+  check('В Android-оболочке баннер предлагает «Скачать APK» и открывает файл релиза через системный браузер', updaterAndroid.label === 'Скачать APK' && updaterAndroid.opened === updaterAndroid.expected && updaterAndroid.status === 'available', JSON.stringify(updaterAndroid));
+  await evaluate("window.fetch = window.__updaterOriginalFetch; delete window.SR5Android; delete window.__SR5_FORCE_DESKTOP_EXPORT__;");
 
   console.log('\nRuntime exceptions:', runtimeErrors.length);
   for (const error of runtimeErrors) console.log('  EXC', error);

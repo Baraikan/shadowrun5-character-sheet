@@ -9,6 +9,11 @@
     return;
   }
 
+  const APP_VERSION = '1.22';
+  const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
+  const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+  const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
+
   const ATTRS = ['body', 'agility', 'reaction', 'strength', 'willpower', 'logic', 'intuition', 'charisma'];
   const ATTR_LABELS = {
     body: 'Тело', agility: 'Ловкость', reaction: 'Реакция', strength: 'Сила',
@@ -8431,6 +8436,298 @@
       && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
   }
 
+  function parseUpdateVersion(value) {
+    const match = String(value || '').match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+    if (!match) return null;
+    return [Number(match[1]), Number(match[2]), Number(match[3] || 0)];
+  }
+
+  function compareUpdateVersions(left, right) {
+    const first = Array.isArray(left) ? left : parseUpdateVersion(left);
+    const second = Array.isArray(right) ? right : parseUpdateVersion(right);
+    if (!first || !second) return 0;
+    for (let index = 0; index < 3; index += 1) {
+      if (first[index] !== second[index]) return first[index] > second[index] ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function updatePlatform() {
+    if (window.SR5Android) return 'android';
+    if (isSr5DesktopRuntime()) return 'windows';
+    return 'browser';
+  }
+
+  function updateAssetFor(release, platform) {
+    const assets = release && Array.isArray(release.assets) ? release.assets : [];
+    if (platform === 'windows') return assets.find(asset => /\.exe$/i.test(asset.name || '')) || null;
+    if (platform === 'android') return assets.find(asset => /\.apk$/i.test(asset.name || '')) || null;
+    return null;
+  }
+
+  function formatUpdateSize(bytes) {
+    const value = num(bytes, 0);
+    if (value <= 0) return '';
+    if (value >= 1048576) return `${(value / 1048576).toFixed(1).replace('.', ',')} МБ`;
+    return `${Math.max(1, Math.round(value / 1024))} КБ`;
+  }
+
+  function updateReleaseSummary(release) {
+    const source = release && release.body ? String(release.body) : '';
+    const text = source.replace(/\r/g, '').split('\n')
+      .map(line => line.replace(/^[#>*\-\s]+/u, '').replace(/[*_`]/g, '').trim())
+      .filter(Boolean).join(' ');
+    if (!text) return 'Доступно новое обновление приложения.';
+    return text.length > 260 ? `${text.slice(0, 257)}…` : text;
+  }
+
+  async function fetchUpdateChecksum(asset, release) {
+    const digest = String(asset && asset.digest ? asset.digest : '').match(/^sha256:([a-f0-9]{64})$/i);
+    if (digest) return digest[1].toLowerCase();
+    const sumsAsset = (release.assets || []).find(candidate => /sha256|checksum/i.test(candidate.name || ''));
+    if (!sumsAsset) return '';
+    const response = await fetch(sumsAsset.browser_download_url, { cache: 'no-store' });
+    if (!response.ok) return '';
+    const text = await response.text();
+    for (const line of text.split(/\r?\n/u)) {
+      const match = line.trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
+      if (!match) continue;
+      const listed = match[2].trim().replace(/^.*[\\/]/u, '');
+      if (listed === String(asset.name || '')) return match[1].toLowerCase();
+    }
+    return '';
+  }
+
+  function updateBannerHtml() {
+    const release = updateRuntime.release;
+    if (!release || !release.version || updateRuntime.dismissedVersion === release.version) return '';
+    if (compareUpdateVersions(release.version, APP_VERSION) <= 0) return '';
+    const platform = updatePlatform();
+    const asset = updateAssetFor(release, platform);
+    const status = updateRuntime.status;
+    const canDownload = platform === 'browser' ? Boolean(release.htmlUrl) : Boolean(asset);
+    let summary = updateReleaseSummary(release);
+    if (status === 'downloading') summary = 'Скачиваем обновление и проверяем контрольную сумму SHA-256…';
+    else if (status === 'ready') summary = 'Обновление скачано и проверено. Можно установить и перезапустить приложение.';
+    else if (status === 'installing') summary = 'Перезапускаем приложение…';
+    else if (updateRuntime.error) summary = updateRuntime.error;
+    let actions = '';
+    if (status === 'downloading' || status === 'installing') {
+      actions = `<span class="badge">${status === 'downloading' ? 'Загрузка…' : 'Перезапуск…'}</span>`;
+    } else if (!canDownload) {
+      actions = '<span class="badge amber">В релизе нет файла для этой платформы</span><button class="btn btn-sm" type="button" data-action="update-dismiss">Позже</button>';
+    } else if (platform === 'windows') {
+      actions = status === 'ready'
+        ? '<button class="btn btn-primary btn-sm" type="button" data-action="update-install">Установить и перезапустить</button><button class="btn btn-sm" type="button" data-action="update-dismiss">Позже</button>'
+        : `<button class="btn btn-primary btn-sm" type="button" data-action="update-download">${updateRuntime.error ? 'Повторить' : 'Скачать и обновить'}</button><button class="btn btn-sm" type="button" data-action="update-dismiss">Позже</button>`;
+    } else if (platform === 'android') {
+      actions = '<button class="btn btn-primary btn-sm" type="button" data-action="update-download">Скачать APK</button><button class="btn btn-sm" type="button" data-action="update-dismiss">Позже</button>';
+    } else {
+      actions = `<a class="btn btn-primary btn-sm" href="${esc(release.htmlUrl || '#')}" target="_blank" rel="noopener">Открыть релиз</a><button class="btn btn-sm" type="button" data-action="update-dismiss">Позже</button>`;
+    }
+    const size = formatUpdateSize(asset && asset.size);
+    return `<section class="update-banner${status === 'downloading' || status === 'installing' ? ' is-busy' : ''}" id="updateBanner" role="status" aria-live="polite">
+      <span class="update-banner-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3"/></svg></span>
+      <div class="update-banner-copy"><strong>Доступна версия ${esc(release.version)}</strong><p>${esc(summary)}</p><small>Текущая версия ${esc(APP_VERSION)}${size ? ` · загрузка ${esc(size)}` : ''} · GitHub Releases</small></div>
+      <div class="update-banner-actions">${actions}</div>
+    </section>`;
+  }
+
+  function renderUpdateBanner() {
+    const existing = document.getElementById('updateBanner');
+    if (existing) existing.remove();
+    const html = updateBannerHtml();
+    if (!html) return;
+    const view = main.querySelector('.view');
+    if (view) view.insertAdjacentHTML('afterbegin', html);
+  }
+
+  function updateUpdateCheckButton() {
+    const button = document.getElementById('updateCheckButton');
+    if (!button) return;
+    const text = document.getElementById('updateCheckText');
+    const available = Boolean(updateRuntime.release && compareUpdateVersions(updateRuntime.version, APP_VERSION) > 0);
+    let label = 'Проверить обновления';
+    if (updateRuntime.status === 'checking') label = 'Проверяем обновления…';
+    else if (updateRuntime.status === 'downloading') label = 'Скачиваем обновление…';
+    else if (updateRuntime.status === 'installing') label = 'Перезапуск…';
+    else if (available) label = updateRuntime.status === 'ready' ? `Обновление ${updateRuntime.version} готово` : `Доступно обновление ${updateRuntime.version}`;
+    if (text) text.textContent = label;
+    button.disabled = ['checking', 'downloading', 'installing'].includes(updateRuntime.status);
+    button.classList.toggle('is-available', available);
+    button.title = available ? `Доступна версия ${updateRuntime.version}; текущая — ${APP_VERSION}` : `Текущая версия ${APP_VERSION}. Проверить GitHub Releases`;
+  }
+
+  function dismissUpdateBanner() {
+    if (updateRuntime.release) updateRuntime.dismissedVersion = updateRuntime.release.version;
+    renderUpdateBanner();
+  }
+
+  async function checkForUpdates(options = {}) {
+    const manual = Boolean(options.manual);
+    if (['checking', 'downloading', 'installing'].includes(updateRuntime.status)) return updateRuntime;
+    if (updateRuntime.status === 'ready' && updateRuntime.release) {
+      updateRuntime.dismissedVersion = '';
+      renderUpdateBanner();
+      if (manual) showToast(`Обновление ${updateRuntime.release.version} уже скачано и готово к установке.`, 'info', 4200);
+      return updateRuntime;
+    }
+    updateRuntime.status = 'checking';
+    updateRuntime.error = '';
+    if (manual) updateRuntime.dismissedVersion = '';
+    updateUpdateCheckButton();
+    let timer = null;
+    try {
+      if (typeof fetch !== 'function') throw new Error('Сеть недоступна');
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      if (controller) timer = window.setTimeout(() => controller.abort(), 15000);
+      const response = await fetch(UPDATE_API_URL, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined,
+      });
+      if (timer) window.clearTimeout(timer);
+      if (!response.ok) throw new Error(response.status === 404 ? 'На GitHub ещё нет опубликованных релизов.' : `GitHub ответил с ошибкой ${response.status}.`);
+      const data = await response.json();
+      const rawVersion = String(data.tag_name || data.name || '');
+      const parsed = parseUpdateVersion(rawVersion);
+      if (!parsed) throw new Error('В последнем релизе не указана корректная версия.');
+      const versionMatch = rawVersion.match(/\d+\.\d+(?:\.\d+)?/);
+      const version = versionMatch ? versionMatch[0] : parsed.join('.');
+      updateRuntime.release = {
+        version,
+        tag: String(data.tag_name || ''),
+        name: String(data.name || ''),
+        body: String(data.body || ''),
+        htmlUrl: String(data.html_url || ''),
+        publishedAt: String(data.published_at || ''),
+        assets: Array.isArray(data.assets) ? data.assets.map(asset => ({
+          name: String(asset.name || ''), browser_download_url: String(asset.browser_download_url || ''),
+          size: num(asset.size, 0), digest: String(asset.digest || ''),
+        })) : [],
+      };
+      updateRuntime.version = version;
+      updateRuntime.error = '';
+      if (compareUpdateVersions(parsed, parseUpdateVersion(APP_VERSION)) > 0) {
+        updateRuntime.status = 'available';
+        if (manual) showToast(`Доступна версия ${version}.`, 'info', 4200);
+      } else {
+        updateRuntime.status = 'idle';
+        updateRuntime.dismissedVersion = '';
+        if (manual) showToast(`Установлена актуальная версия ${APP_VERSION}.`, 'success', 3600);
+      }
+      renderUpdateBanner();
+      updateUpdateCheckButton();
+      return updateRuntime;
+    } catch (error) {
+      if (timer) window.clearTimeout(timer);
+      const message = error && error.name === 'AbortError' ? 'GitHub не ответил вовремя.' : (error && error.message ? error.message : 'Неизвестная ошибка');
+      updateRuntime.status = 'error';
+      updateRuntime.error = message;
+      updateUpdateCheckButton();
+      if (manual) showToast(`Не удалось проверить обновления: ${message}`, 'error', 5200);
+      return updateRuntime;
+    }
+  }
+
+  async function startUpdateDownload() {
+    const release = updateRuntime.release;
+    if (!release) return;
+    const platform = updatePlatform();
+    if (platform === 'browser') {
+      if (release.htmlUrl) window.open(release.htmlUrl, '_blank', 'noopener');
+      return;
+    }
+    const asset = updateAssetFor(release, platform);
+    if (!asset) {
+      updateRuntime.status = 'error';
+      updateRuntime.error = 'В релизе нет подходящего файла обновления.';
+      renderUpdateBanner();
+      updateUpdateCheckButton();
+      return;
+    }
+    if (platform === 'android') {
+      updateRuntime.dismissedVersion = '';
+      try {
+        if (window.SR5Android && typeof window.SR5Android.openExternal === 'function') window.SR5Android.openExternal(asset.browser_download_url);
+        else window.open(asset.browser_download_url, '_blank', 'noopener');
+        showToast('Открываем загрузку APK в браузере. После загрузки подтвердите установку.', 'info', 5200);
+      } catch (error) {
+        showToast(`Не удалось открыть загрузку APK: ${error.message}`, 'error', 5000);
+      }
+      return;
+    }
+    if (!isSr5DesktopRuntime()) {
+      window.open(release.htmlUrl || asset.browser_download_url, '_blank', 'noopener');
+      return;
+    }
+    updateRuntime.status = 'downloading';
+    updateRuntime.error = '';
+    updateRuntime.dismissedVersion = '';
+    renderUpdateBanner();
+    updateUpdateCheckButton();
+    try {
+      const checksum = await fetchUpdateChecksum(asset, release);
+      if (!checksum) throw new Error('В релизе нет SHA256SUMS.txt или контрольной суммы EXE.');
+      const response = await fetch('/__update/download', {
+        method: 'POST',
+        headers: {
+          'X-SR5-Update-Url': encodeURIComponent(asset.browser_download_url),
+          'X-SR5-Update-Sha256': checksum,
+          'X-SR5-Update-Version': release.version,
+        },
+      });
+      let result = null;
+      try { result = await response.json(); } catch (error) {}
+      if (!response.ok || !result || !result.ok) throw new Error((result && result.error) || 'Лаунчер не смог скачать обновление.');
+      updateRuntime.status = 'ready';
+      updateRuntime.error = '';
+      renderUpdateBanner();
+      updateUpdateCheckButton();
+      showToast(`Обновление ${release.version} скачано и проверено.`, 'success', 4200);
+    } catch (error) {
+      updateRuntime.status = 'error';
+      updateRuntime.error = error && error.message ? error.message : 'Не удалось скачать обновление.';
+      renderUpdateBanner();
+      updateUpdateCheckButton();
+      showToast(`Не удалось скачать обновление: ${updateRuntime.error}`, 'error', 5200);
+    }
+  }
+
+  async function installUpdate() {
+    if (updateRuntime.status !== 'ready' || !isSr5DesktopRuntime()) return;
+    updateRuntime.status = 'installing';
+    updateRuntime.error = '';
+    updateRuntime.dismissedVersion = '';
+    renderUpdateBanner();
+    updateUpdateCheckButton();
+    try { saveState(); } catch (error) {}
+    try {
+      const response = await fetch('/__update/install', { method: 'POST' });
+      let result = null;
+      try { result = await response.json(); } catch (error) {}
+      if (!response.ok || !result || !result.ok) throw new Error((result && result.error) || 'Лаунчер не смог установить обновление.');
+      showToast('Перезапускаем приложение…', 'info', 4200);
+    } catch (error) {
+      updateRuntime.status = 'ready';
+      updateRuntime.error = error && error.message ? error.message : 'Не удалось установить обновление.';
+      renderUpdateBanner();
+      updateUpdateCheckButton();
+      showToast(`Не удалось установить обновление: ${updateRuntime.error}`, 'error', 5200);
+    }
+  }
+
+  function scheduleUpdateCheck() {
+    if (location.protocol === 'file:') return;
+    window.setTimeout(() => checkForUpdates({ manual: false }), 1400);
+  }
+
+  window.SR5Updater = {
+    get version() { return APP_VERSION; },
+    get state() { return updateRuntime; },
+    check: options => checkForUpdates(options || { manual: true }),
+  };
+
   async function exportCharacter() {
     const payload = {
       app: 'shadowrun5-character-sheet',
@@ -8915,8 +9212,9 @@
       const title = state.ui.activeTab === 'overview' ? '' : ` / ${VIEW_LABELS[state.ui.activeTab] || ''}`;
       context.innerHTML = `<strong>${esc(displayName())}</strong> · ${esc(currentMetatype().name)}${state.isDemo ? ' · пример' : ''}${title}`;
     }
-    applyTheme(state.ui.theme);
-    syncSidebarControls();
+  applyTheme(state.ui.theme);
+  syncSidebarControls();
+  updateUpdateCheckButton();
   }
 
   function applyTheme(theme = state?.ui?.theme) {
@@ -8958,7 +9256,7 @@
     const previousScroll = main.scrollTop;
     if (metaDropdownOpen) closeMetatypeMenu();
     const renderer = VIEW_RENDERERS[state.ui.activeTab] || renderOverview;
-    main.innerHTML = `<div class="view${preserveScroll ? '' : ' is-entering'}">${renderer()}</div>`;
+  main.innerHTML = `<div class="view${preserveScroll ? '' : ' is-entering'}">${updateBannerHtml()}${renderer()}</div>`;
     updateChrome();
     main.scrollTop = preserveScroll ? previousScroll : 0;
   }
@@ -9761,6 +10059,22 @@
     if (!actionElement) return;
     const action = actionElement.dataset.action;
     switch (action) {
+      case 'check-updates': {
+        checkForUpdates({ manual: true });
+        break;
+      }
+      case 'update-download': {
+        startUpdateDownload();
+        break;
+      }
+      case 'update-install': {
+        installUpdate();
+        break;
+      }
+      case 'update-dismiss': {
+        dismissUpdateBanner();
+        break;
+      }
       case 'open-picker': {
         const kinds = (actionElement.dataset.kinds || '').split(',').map(value => value.trim()).filter(Boolean);
         openPicker(kinds, actionElement.dataset.pickerTitle || 'Выбрать из книг', {
@@ -10436,6 +10750,8 @@
       else closeMobileNav();
     });
     applyTheme(state.ui.theme);
+    const versionNode = document.querySelector('.sidebar-version');
+    if (versionNode) versionNode.textContent = `SR5 · локальная версия ${APP_VERSION}`;
     renderView(false);
     if (recoveredStorageRaw) {
       try { window.localStorage.setItem(`${STORAGE_KEY}:recovery:${Date.now()}`, recoveredStorageRaw); } catch { /* нет места — не блокируем запуск */ }
@@ -10443,6 +10759,8 @@
     } else {
       saveState();
     }
+    updateUpdateCheckButton();
+    scheduleUpdateCheck();
   }
 
   init();

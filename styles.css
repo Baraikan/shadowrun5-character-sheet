@@ -9605,3 +9605,142 @@ textarea::placeholder {
     color: var(--amber);
   }
 }
+
+/* GitHub Releases updater: sidebar check button and non-blocking update banner. */
+@media screen {
+  .sidebar-update {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    margin-top: 8px;
+    padding: 6px 8px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.25;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .sidebar-update svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .sidebar-update:hover:not(:disabled) {
+    color: var(--text);
+    background: rgba(var(--wash-rgb), 0.04);
+    border-color: var(--line-strong);
+  }
+
+  .sidebar-update:disabled {
+    opacity: 0.62;
+    cursor: wait;
+  }
+
+  .sidebar-update.is-available {
+    color: var(--acid);
+    border-color: rgba(var(--accent-rgb), 0.35);
+  }
+
+  .update-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    background:
+      linear-gradient(135deg, rgba(var(--accent-rgb), 0.09), transparent 62%),
+      var(--panel-raised);
+    border: 1px solid rgba(var(--accent-rgb), 0.32);
+    border-radius: var(--border-radius);
+    box-shadow: var(--shadow);
+  }
+
+  .update-banner-icon {
+    display: grid;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    color: var(--acid);
+    background: rgba(var(--accent-rgb), 0.08);
+    border: 1px solid rgba(var(--accent-rgb), 0.3);
+    border-radius: var(--radius-sm);
+  }
+
+  .update-banner-icon svg {
+    width: 19px;
+    height: 19px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .update-banner-copy {
+    flex: 1 1 270px;
+    min-width: 0;
+  }
+
+  .update-banner-copy strong {
+    display: block;
+    color: var(--text);
+    font-family: var(--display);
+    font-size: 19px;
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+  }
+
+  .update-banner-copy p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .update-banner-copy small {
+    display: block;
+    margin-top: 4px;
+    color: var(--dim);
+    font-size: 10.5px;
+  }
+
+  .update-banner-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+  }
+
+  .update-banner.is-busy .update-banner-icon {
+    animation: update-pulse 1s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes update-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+@media screen and (max-width: 640px) {
+  .update-banner-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+}
