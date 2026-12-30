@@ -9,7 +9,7 @@
     return;
   }
 
-  const APP_VERSION = '1.29';
+  const APP_VERSION = '1.30';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
@@ -2046,6 +2046,7 @@
     return {
       method: 'priority',
       type: 'magician',
+      completed: false,
       priorities: { metatype: null, attributes: null, magic: null, skills: null, resources: null },
       karmaToNuyen: 0,
       life: blankLifeState(),
@@ -2064,6 +2065,7 @@
       }
     }
     creation.karmaToNuyen = clamp(int(raw.karmaToNuyen, 0), 0, 10);
+    creation.completed = typeof raw.completed === 'boolean' ? raw.completed : true;
     if (raw.life && typeof raw.life === 'object') {
       for (const key of ['nationality', 'childhood', 'youth', 'education']) {
         if (typeof raw.life[key] === 'string') creation.life[key] = raw.life[key];
@@ -2092,6 +2094,10 @@
     return creation;
   }
 
+  function isPlayMode(character = state.character) {
+    return character?.creation?.completed !== false;
+  }
+
   function createBlankCharacter() {
     return {
       name: '', alias: '', concept: '', metatype: 'meta-human', ageSex: '', home: '',
@@ -2115,7 +2121,7 @@
     const note = String(entry.note || '').trim().slice(0, 240);
     const rawDate = String(entry.date || '');
     const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
-    return { uid: String(entry.uid || uid('karma')), type, amount, note, date };
+    return { uid: String(entry.uid || uid('karma')), type, amount, note, date, locked: Boolean(entry.locked) };
   }
 
   function karmaLedgerSummary(character = state.character) {
@@ -2362,11 +2368,12 @@
       showToast('Нельзя удалить начисление: текущий запас Кармы станет отрицательным', 'error');
       return;
     }
+    const undoId = rememberUndo('удаление записи журнала Кармы');
     state.character.karmaLog = log.filter(item => item.uid !== uidValue);
     syncKarmaBalance();
     saveState();
     renderView(true);
-    showToast('Запись журнала Кармы удалена', 'info');
+    showUndoToast('Запись журнала Кармы удалена', undoId, 'info', 10000);
   }
 
   function normalizeCharacter(raw) {
@@ -3015,7 +3022,7 @@
     </section>`;
   }
 
-  function loadCreationExample(method) {
+  function loadCreationExample(method, undoId = null) {
     const character = buildCreationExample(method);
     if (!character) {
       showToast('Не удалось открыть пример — попробуйте ещё раз', 'error');
@@ -3026,6 +3033,7 @@
     state.exampleId = method;
     state.ui.theme = theme;
     state.ui.activeTab = 'creation';
+    state.character.creation.completed = false;
     mobilePriorityCategory = null;
     saveState();
     closeModal();
@@ -3041,7 +3049,7 @@
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
     main.querySelector('.view-title')?.focus({ preventScroll: true });
-    showToast(`Пример по способу «${creationMethodLabel(method)}» открыт`, 'info');
+    showToast(`Пример по способу «${creationMethodLabel(method)}» открыт`, 'info', undoId ? 10000 : 3300, undoId ? { label: 'Отменить', undoId } : null);
   }
 
   function createUi() {
@@ -3052,7 +3060,7 @@
       matrixQuery: '', matrixGroup: 'all', matrixCatalogOpen: false,
       dicePool: 6, diceEdge: false,
       library: { tab: 'all', query: '', book: 'all', group: 'all', visible: 24 },
-      gmCategory: 'all', gmQuery: '', overviewBonusesOpen: true,
+      gmCategory: 'all', gmQuery: '', overviewBonusesOpen: false, overviewBonusesTouched: false,
     };
   }
 
@@ -3086,7 +3094,10 @@
     if (incomingUi.dicePool !== undefined) state.ui.dicePool = clamp(int(incomingUi.dicePool, 6), 1, 100);
     state.ui.diceEdge = Boolean(incomingUi.diceEdge);
     state.ui.sidebarCollapsed = Boolean(incomingUi.sidebarCollapsed);
-    if (incomingUi.overviewBonusesOpen !== undefined) state.ui.overviewBonusesOpen = Boolean(incomingUi.overviewBonusesOpen);
+    if (incomingUi.overviewBonusesTouched) {
+      state.ui.overviewBonusesOpen = Boolean(incomingUi.overviewBonusesOpen);
+      state.ui.overviewBonusesTouched = true;
+    }
     if (incomingUi.library && typeof incomingUi.library === 'object') {
       state.ui.library = { ...state.ui.library, ...incomingUi.library };
       if (!LIB_TABS.some(tab => tab.id === state.ui.library.tab)) state.ui.library.tab = 'all';
@@ -4633,6 +4644,8 @@
     pill.setAttribute('aria-label', text);
     pill.title = text;
     label.textContent = text;
+    const banner = document.getElementById('saveErrorBanner');
+    if (banner) banner.hidden = kind !== 'error';
   }
 
   function saveState() {
@@ -4783,6 +4796,58 @@
       <span>${esc(label || VIEW_LABELS[item] || item)}</span>
       <strong>${esc(countLabel)}</strong>
     </button>`;
+  }
+
+  function gameHudMeterHtml({ track, shortLabel, fullLabel, current, maximum, tone = '' }) {
+    const isEdge = track === 'edge';
+    const minusDisabled = current <= 0;
+    const plusDisabled = current >= maximum;
+    const minusLabel = isEdge ? 'Потратить Грань' : `Уменьшить: ${fullLabel}`;
+    const plusLabel = isEdge ? 'Вернуть Грань' : `Увеличить: ${fullLabel}`;
+    const active = isEdge ? current < maximum : current > 0;
+    return `<div class="game-hud-meter${tone ? ` is-${tone}` : ''}${active ? ' is-active' : ''}" data-hud-meter="${esc(track)}">
+      <div class="game-hud-meter-info"><span class="game-hud-meter-label">${esc(shortLabel)}</span><strong>${fmt(current)} / ${fmt(maximum)}</strong></div>
+      <div class="game-hud-controls">
+        <button class="hud-step" type="button" data-action="hud-step" data-hud-track="${esc(track)}" data-hud-delta="-1" aria-label="${esc(minusLabel)}" title="${esc(minusLabel)}"${minusDisabled ? ' disabled' : ''}>−</button>
+        <button class="hud-step" type="button" data-action="hud-step" data-hud-track="${esc(track)}" data-hud-delta="1" aria-label="${esc(plusLabel)}" title="${esc(plusLabel)}"${plusDisabled ? ' disabled' : ''}>+</button>
+      </div>
+    </div>`;
+  }
+
+  function gameHudHtml() {
+    if (!isPlayMode()) return '';
+    const d = getDerived();
+    const edgeRemaining = Math.max(0, d.edgeMax - d.edgeUsed);
+    return `<div class="game-hud no-print" id="gameHud" role="region" aria-label="Игровое состояние: урон, переполнение и Грань">
+      <span class="game-hud-caption">Состояние</span>
+      <div class="game-hud-meters">
+        ${gameHudMeterHtml({ track: 'physical', shortLabel: 'Раны', fullLabel: 'физический урон', current: d.physical, maximum: d.physicalMax, tone: 'danger' })}
+        ${gameHudMeterHtml({ track: 'stun', shortLabel: 'Оглушение', fullLabel: 'оглушающий урон', current: d.stun, maximum: d.stunMax })}
+        ${gameHudMeterHtml({ track: 'overflow', shortLabel: 'Переполнение', fullLabel: 'переполнение', current: d.overflow, maximum: d.overflowMax, tone: 'danger' })}
+        ${gameHudMeterHtml({ track: 'edge', shortLabel: 'Грань', fullLabel: 'Грань', current: edgeRemaining, maximum: d.edgeMax, tone: 'accent' })}
+      </div>
+    </div>`;
+  }
+
+  function adjustHudTrack(track, delta) {
+    const ch = state.character;
+    const d = getDerived();
+    if (track === 'edge') {
+      const nextUsed = clamp(num(ch.edgeUsed, 0) - delta, 0, d.edgeMax);
+      if (nextUsed === num(ch.edgeUsed, 0)) return;
+      ch.edgeUsed = nextUsed;
+    } else if (['physical', 'stun', 'overflow'].includes(track)) {
+      const maximum = track === 'physical' ? d.physicalMax : track === 'stun' ? d.stunMax : d.overflowMax;
+      const current = num(ch.conditions?.[track], 0);
+      const next = clamp(current + delta, 0, maximum);
+      if (next === current) return;
+      if (!ch.conditions || typeof ch.conditions !== 'object') ch.conditions = {};
+      ch.conditions[track] = next;
+    } else {
+      return;
+    }
+    saveState();
+    renderView(true);
   }
 
   function overviewRollAttrs({ pool, label, detail = '', note = '', kind = 'pool', mode = 'pool', base = '' }) {
@@ -5847,6 +5912,122 @@
     </div>`;
   }
 
+  function creationFinalizeData(plan) {
+    if (plan.method === 'pointbuy') {
+      return {
+        startingKarma: 0,
+        startingNuyen: 0,
+        note: 'Покупка за Очки: остаток Кармы после создания не переносится в игру, а снаряжение уже оплачено Кармой. На старте — 0 Кармы и 0 ¥.',
+      };
+    }
+    if (plan.method === 'life') {
+      return {
+        startingKarma: Math.min(7, Math.max(0, num(plan.remaining, 0))),
+        startingNuyen: 0,
+        note: 'Модули Жизни: в игру переносится не более 7 оставшихся очков Кармы. Стартовые нюйены в лист не добавляются.',
+      };
+    }
+    return {
+      startingKarma: Math.max(0, num(plan.karmaBalance, 0)),
+      startingNuyen: Math.max(0, num(plan.resourceBudget, 0)),
+      note: 'Приоритеты: в игру переносятся остаток Кармы и стартовые нюйены из бюджета ресурсов. Покупки уже учтены в расчёте.',
+    };
+  }
+
+  function creationFinishBlockers(plan) {
+    const blockers = [];
+    if (!plan.complete) blockers.push('Заполните обязательные шаги создания');
+    if (plan.warnings.length) blockers.push(plan.warnings[0]);
+    return blockers;
+  }
+
+  function creationFinishPanelHtml(plan) {
+    const completed = isPlayMode();
+    const data = creationFinalizeData(plan);
+    const blockers = completed ? [] : creationFinishBlockers(plan);
+    const ready = !completed && !blockers.length;
+    const more = !completed && plan.warnings.length > 1 ? ` и ещё ${plan.warnings.length - 1} ${plural(plan.warnings.length - 1, ['замечание', 'замечания', 'замечаний'])}` : '';
+    return `<section class="panel mt-16 creation-finish-panel" id="creationFinishPanel">
+      <div class="panel-head">
+        <div><h2>${completed ? 'Создание завершено' : 'Завершить создание'} <span class="badge ${completed ? 'acid' : ready ? 'acid' : ''}">${completed ? 'игровой режим' : ready ? 'готово к финишу' : 'нужны правки'}</span></h2><p>${completed ? 'Лист уже работает в игровом режиме: доступны HUD и развитие за Карму. Строительные бюджеты можно по-прежнему смотреть на вкладке «Создание».' : 'Финал перенесёт стартовые остатки в журнал, включит игровой HUD и откроет развитие за Карму. После этого персонаж считается готовым к игре.'}</p></div>
+        ${completed ? '' : `<button class="btn btn-primary" type="button" data-action="finish-creation"${ready ? '' : ' disabled'}>${icon('check')} Завершить создание</button>`}
+      </div>
+      <div class="panel-body">
+        <div class="summary-strip creation-finish-stats">
+          ${summaryBox('Карма на старте игры', `${fmt(data.startingKarma)} <small>Кармы</small>`)}
+          ${summaryBox('Нюйены на старте', `${fmtMoney(data.startingNuyen)}`)}
+          ${summaryBox('Способ создания', esc(creationMethodLabel(plan.method)))}
+        </div>
+        <p class="save-note">${esc(data.note)}</p>
+        ${more || blockers.length ? `<p class="save-note creation-finish-blockers">Сначала исправьте: ${esc(blockers.join('; '))}${esc(more)}.</p>` : ''}
+      </div>
+    </section>`;
+  }
+
+  function openCreationFinishModal() {
+    if (isPlayMode()) {
+      showToast('Создание уже завершено — лист работает в игровом режиме', 'info');
+      return;
+    }
+    const plan = computeCreationPlan();
+    const blockers = creationFinishBlockers(plan);
+    if (blockers.length) {
+      showToast(`Перед завершением исправьте: ${blockers[0]}`, 'error', 5200);
+      return;
+    }
+    const data = creationFinalizeData(plan);
+    const name = state.character.name || 'Безымянный бегущий';
+    showModal(`<div class="modal-backdrop">
+      <section class="modal modal-narrow" role="dialog" aria-modal="true" aria-labelledby="finishCreationTitle">
+        <div class="modal-head">
+          <div><h2 id="finishCreationTitle">Завершить создание?</h2><p>Лист «${esc(name)}» перейдёт в игровой режим. Строительные расчёты останутся доступны на вкладке «Создание» для просмотра.</p></div>
+          <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>
+        </div>
+        <div class="modal-content">
+          <div class="import-preview-card">
+            <span class="micro">Старт игры</span>
+            <h3>${esc(name)}</h3>
+            <p>Способ: ${esc(creationMethodLabel(plan.method))}</p>
+            <div class="import-preview-stats creation-finish-summary">
+              <span class="import-preview-stat"><strong>${fmt(data.startingKarma)}</strong><small>Карма на старте</small></span>
+              <span class="import-preview-stat"><strong>${fmtMoney(data.startingNuyen)}</strong><small>Стартовые нюйены</small></span>
+            </div>
+            <p class="save-note">${esc(data.note)}</p>
+          </div>
+          <p class="save-note">Текущие значения Кармы и нюйенов будут заменены стартовыми расчётными. После подтверждения появится кнопка «Отменить».</p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" type="button" data-action="close-modal">Отмена</button>
+          <button class="btn btn-primary" type="button" data-action="confirm-finish-creation">${icon('check')} Завершить создание</button>
+        </div>
+      </section>
+    </div>`);
+  }
+
+  function finalizeCreation() {
+    const plan = computeCreationPlan();
+    const blockers = creationFinishBlockers(plan);
+    if (isPlayMode() || blockers.length) {
+      closeModal();
+      showToast(blockers.length ? `Перед завершением исправьте: ${blockers[0]}` : 'Создание уже завершено', 'error', 5200);
+      return;
+    }
+    const data = creationFinalizeData(plan);
+    const undoId = rememberUndo('Завершение создания');
+    const ch = state.character;
+    ch.karmaBase = data.startingKarma;
+    ch.karmaLog = [];
+    ch.nuyenBalance = data.startingNuyen;
+    ch.creation.completed = true;
+    ch.creation.completedAt = new Date().toISOString();
+    syncKarmaBalance(ch);
+    closeModal();
+    state.ui.activeTab = 'overview';
+    saveState();
+    renderView(false);
+    showUndoToast(`Создание завершено. Старт: ${fmt(data.startingKarma)} Кармы и ${fmtMoney(data.startingNuyen)}.`, undoId, 'success', 12000);
+  }
+
   function renderCreationCommon(plan) {
     const c = plan.creation;
     const assigned = plan.assignedCount;
@@ -5862,6 +6043,7 @@
       ${creationExampleGuideHtml()}
 
       <p class="creation-method-note">Способ создания: <strong>${esc(methodLabel)}</strong>${sum10 ? ' · 10 очков приоритетов' : ''}</p>
+      ${creationFinishPanelHtml(plan)}
 
       <section class="panel">
         <div class="panel-head">
@@ -6110,6 +6292,7 @@
       ${viewHead('Конструктор', 'Создание: Модули Жизни', '750 Кармы на биографию: национальность и регион, детство, юность, дальнейшее образование, реальная жизнь и добор за остаток Кармы. Модули дают атрибуты, умения, знания, языки и качества. Способ фиксируется за листом.', '')}
       ${creationExampleGuideHtml()}
       <p class="creation-method-note">Способ создания: <strong>Модули Жизни</strong> · 750 Кармы</p>
+      ${creationFinishPanelHtml(plan)}
 
       <section class="panel life-budget${plan.remaining < 0 ? ' is-over' : ''}" id="lifeBudget" data-life-spent="${plan.spent}" data-life-budget="${plan.budget}" data-life-remaining="${plan.remaining}">
         <div class="panel-body">
@@ -6170,6 +6353,7 @@
       ${viewHead('Конструктор', 'Создание: Покупка за Очки', '800 Кармы на всё: метатип, атрибуты, умения, качества, магию и снаряжение. Повышения покупаются по правилам развития SR5; знания, языки и контакты сохраняют бесплатные пулы. Остаток Кармы после создания не переносится в игру.', '')}
       ${creationExampleGuideHtml()}
       <p class="creation-method-note">Способ создания: <strong>Покупка за Очки</strong> · 800 Кармы</p>
+      ${creationFinishPanelHtml(plan)}
 
       <section class="panel point-buy-budget${plan.remaining < 0 ? ' is-over' : plan.remaining === 0 ? ' is-done' : ''}" id="pointBuyBudget" data-pointbuy-spent="${plan.spent}" data-pointbuy-budget="${plan.budget}" data-pointbuy-remaining="${plan.remaining}">
         <div class="panel-body">
@@ -6239,6 +6423,11 @@
       const info = skillRollInfo(skill, ch, d);
       const special = skill.special === 'magic' || skill.special === 'resonance';
       const summary = skillSummaryFor(skill);
+      const rollNotes = [];
+      if (info.untrained && info.canDefault) rollNotes.push('Проверка по умолчанию: штраф −1 уже учтён.');
+      if (info.autoNote) rollNotes.push(info.autoNote);
+      if (info.hasSpec) rollNotes.push(`Специализация «${info.spec}»: добавьте +2 к пулу, если применима.`);
+      const rollAttrs = info.blocked ? '' : overviewRollAttrs({ pool: info.pool, label: `Навык: ${skill.name}`, detail: info.detail, note: rollNotes.join(' '), kind: 'skill' });
       return `<tr class="skill-row" data-skill-row="${esc(skill.uid)}">
         <td data-label="Навык">
           <div class="skill-name">
@@ -6250,7 +6439,7 @@
         <td data-label="Атрибут"><span class="badge ${special ? 'violet' : 'cyan'}">${esc(attrLabelForSkill(skill))}</span></td>
         <td data-label="Рейтинг"><input class="input table-input" type="number" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="rating" value="${esc(skill.rating)}" min="0" max="13" step="1" aria-label="Рейтинг навыка ${esc(skill.name)}"></td>
         <td data-label="Специализация"><input class="input skill-spec-input" type="text" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="spec" value="${esc(skill.spec || '')}" placeholder="Специализация (если есть)" aria-label="Специализация навыка ${esc(skill.name)}"></td>
-        <td data-label="Бросок"><div class="skill-pool"><strong>${info.blocked ? '—' : info.pool}</strong><small>${info.blocked ? 'нельзя' : 'куб.'}</small>${info.hasSpec ? `<span class="skill-special">+2 → ${info.pool + 2}</span>` : ''}</div>${info.blocked ? '<div class="skill-default-note">Нельзя по умолчанию: нужен рейтинг</div>' : info.untrained && info.canDefault ? '<div class="skill-default-note is-penalty">Штраф −1 за проверку по умолчанию</div>' : ''}${info.autoNote ? `<div class="skill-default-note is-bonus">${esc(info.autoNote)}</div>` : ''}</td>
+        <td data-label="Бросок"><div class="skill-pool-row"><div class="skill-pool"><strong>${info.blocked ? '—' : info.pool}</strong><small>${info.blocked ? 'нельзя' : 'куб.'}</small>${info.hasSpec ? `<span class="skill-special">+2 → ${info.pool + 2}</span>` : ''}</div><button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${info.blocked ? ' disabled' : ''} aria-label="${esc(info.blocked ? `Навык «${skill.name}» нельзя использовать по умолчанию` : `Бросить навык «${skill.name}»: ${info.pool}к6`)}" title="${esc(info.blocked ? 'Нельзя использовать по умолчанию: нужен рейтинг навыка 1+' : `Бросить ${info.pool}к6`)}">${icon('dice')} Бросить</button></div>${info.blocked ? '<div class="skill-default-note">Нельзя по умолчанию: нужен рейтинг</div>' : info.untrained && info.canDefault ? '<div class="skill-default-note is-penalty">Штраф −1 за проверку по умолчанию</div>' : ''}${info.autoNote ? `<div class="skill-default-note is-bonus">${esc(info.autoNote)}</div>` : ''}</td>
         <td data-label="Удалить"><button class="icon-btn is-danger" type="button" data-action="remove-row" data-arr="skills" data-uid="${esc(skill.uid)}" aria-label="Удалить навык ${esc(skill.name)}" title="Удалить">${icon('trash')}</button></td>
       </tr>${summary ? `<tr class="skill-description-row"><td colspan="6"><details class="skill-description"><summary>Что делает навык</summary><p>${esc(summary)}</p></details></td></tr>` : ''}`;
     }).join('');
@@ -6413,7 +6602,17 @@
 
   function weaponPoolHtml(entry) {
     const pool = weaponDicePool(entry);
-    return `<div class="weapon-pool-row"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}</div>`;
+    const skillSpec = pool.hasSpec ? String(pool.skill?.spec || '').trim() : '';
+    const detail = pool.blocked
+      ? `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)} — нельзя по умолчанию`
+      : `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)}${pool.penalty ? ` − по умолчанию ${pool.penalty}` : ''}${pool.wound ? ` − раны ${pool.wound}` : ''}`;
+    const notes = [];
+    if (pool.blocked) notes.push(`Навык «${pool.skillName}» нельзя использовать по умолчанию — нужен рейтинг 1+.`);
+    else if (pool.untrained) notes.push('Навык не изучен: штраф −1 за проверку по умолчанию уже учтён.');
+    if (pool.autoNote) notes.push(pool.autoNote);
+    if (skillSpec) notes.push(`Специализация «${skillSpec}»: добавьте +2 к пулу, если применима.`);
+    const rollAttrs = pool.blocked ? '' : overviewRollAttrs({ pool: pool.pool, label: `Атака: ${entry.name}`, detail, note: notes.join(' '), kind: 'weapon' });
+    return `<div class="weapon-pool-row"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}<button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${pool.blocked ? ' disabled' : ''} aria-label="${esc(pool.blocked ? `Нельзя бросить атаку «${entry.name}»: навык «${pool.skillName}» не используется по умолчанию` : `Бросить атаку «${entry.name}»: ${pool.pool}к6`)}">${icon('dice')} Бросить</button></div>`;
   }
 
   function weaponCardHtml(entry) {
@@ -7129,6 +7328,10 @@
   function knowledgeCardHtml(entry) {
     const attr = knowledgeAttributeFor(entry);
     const pool = knowledgePool(entry);
+    const d = getDerived();
+    const detail = `${ATTR_LABELS[attr]} ${fmt(attrTotal(attr))} + рейтинг ${fmt(num(entry.rating))}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`;
+    const note = entry.spec ? `Специализация «${entry.spec}»: добавьте +2 к пулу, если применима.` : '';
+    const rollAttrs = pool > 0 ? overviewRollAttrs({ pool, label: entry.name, detail, note, kind: 'knowledge' }) : '';
     return `<article class="knowledge-card" data-item-uid="${esc(entry.uid)}">
       <div class="knowledge-card-head">
         <div><strong>${esc(entry.name)}</strong><div class="chip-row" style="margin-top:4px"><span class="badge">${esc(entry.category || 'Прочее')}</span><span class="badge cyan">${esc(ATTR_LABELS[attr])}</span></div></div>
@@ -7140,7 +7343,7 @@
         <input class="input" type="text" data-arr="knowledge" data-uid="${esc(entry.uid)}" data-key="spec" value="${esc(entry.spec || '')}" placeholder="Специализация / язык" aria-label="Специализация ${esc(entry.name)}">
         <input class="input" type="text" data-arr="knowledge" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка" aria-label="Заметка к ${esc(entry.name)}">
       </div>
-      <div class="knowledge-card-pool"><strong>${pool}к6</strong><small>кубиков</small></div>
+      <div class="knowledge-card-pool-row"><div class="knowledge-card-pool"><strong>${pool}к6</strong><small>кубиков</small></div><button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${pool <= 0 ? ' disabled' : ''} aria-label="${esc(pool > 0 ? `Бросить знание «${entry.name}»: ${pool}к6` : `Пул знания «${entry.name}» равен нулю`)}">${icon('dice')} Бросить</button></div>
     </article>`;
   }
 
@@ -7633,6 +7836,7 @@
     weaponModalState = null;
     inventoryModalState = null;
     diceModalState = null;
+    pendingImport = null;
     if (lastFocusedBeforeModal && lastFocusedBeforeModal.isConnected) {
       lastFocusedBeforeModal.focus({ preventScroll: true });
     } else {
@@ -7672,6 +7876,7 @@
   }
 
   let pickerState = null;
+  let pendingImport = null;
   let pendingAddState = null;
   let weaponModalState = null;
   let inventoryModalState = null;
@@ -7791,7 +7996,8 @@
   function pickerResultsHtml() {
     if (!pickerState) return '';
     const filtered = pickerFilteredItems();
-    const visible = filtered.slice(0, 80);
+    const limit = Math.max(80, num(pickerState.visible, 80));
+    const visible = filtered.slice(0, limit);
     if (!filtered.length) {
       return emptyState('search', 'Ничего не найдено', 'Попробуйте другое название или сбросьте фильтры: книгу, подтип и тип позиции.');
     }
@@ -7806,7 +8012,7 @@
         </div>
         <span class="picker-row-add" aria-hidden="true">${icon('plus')}</span>
       </button>`;
-    }).join('') + (filtered.length > visible.length ? `<div class="picker-summary" style="padding-top:12px"><span>Показано ${visible.length} из ${filtered.length}</span><span>Уточните поиск или фильтры, чтобы сузить список</span></div>` : '');
+    }).join('') + (filtered.length > visible.length ? `<div class="picker-more"><span>Показано ${visible.length} из ${filtered.length}</span><button class="btn" type="button" data-action="picker-more">Показать ещё ${Math.min(80, filtered.length - visible.length)}</button></div>` : '');
   }
 
   function refreshPickerResults() {
@@ -7832,7 +8038,7 @@
     pickerState = {
       kinds: [...allowed], title: title || 'Выбрать из книг', items, query: '',
       book: 'all', group: 'all', kind: 'all', attribute: 'all', polarity, defaultPolarity: polarity,
-      lockPolarity: Boolean(options.polarityLock && polarity !== 'all'),
+      lockPolarity: Boolean(options.polarityLock && polarity !== 'all'), visible: 80,
     };
     ensurePickerFilters();
     showModal(pickerModalHtml());
@@ -8055,6 +8261,7 @@
     pickerState.kind = 'all';
     pickerState.attribute = 'all';
     pickerState.polarity = pickerState.defaultPolarity;
+    pickerState.visible = 80;
     renderPickerModal('#pickerSearch');
   }
 
@@ -8951,10 +9158,10 @@
   function diceContextHtml(s) {
     const c = s.context;
     if (!c) return '';
-    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет', attribute: 'Характеристика', spell: 'Заклинание' };
+    const kindLabels = { skill: 'Навык', weapon: 'Оружие', defense: 'Защита', initiative: 'Инициатива', item: 'Предмет', attribute: 'Характеристика', spell: 'Заклинание', knowledge: 'Знание' };
     return `<div class="dice-context" data-dice-context="${esc(c.kind || 'pool')}">
       <div class="dice-context-copy">
-        <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : s.spell ? 'Бросок заклинания' : 'Бросок с обзора'}</span>
+        <span class="micro">${s.mode === 'initiative' ? 'Инициатива' : s.spell ? 'Бросок заклинания' : 'Контекстный бросок'}</span>
         <strong>${esc(c.label || 'Бросок')}</strong>
         ${c.detail ? `<small>${esc(c.detail)}</small>` : ''}
         ${c.note ? `<span class="dice-context-note">${esc(c.note)}</span>` : ''}
@@ -9139,7 +9346,7 @@
     showModal(`<div class="modal-backdrop">
       <section class="modal modal-narrow" role="dialog" aria-modal="true" aria-labelledby="newCharTitle">
         <div class="modal-head">
-          <div><h2 id="newCharTitle">Начать новый лист?</h2><p>Текущий лист будет заменён. Если он вам нужен, сначала нажмите «Экспорт».</p></div>
+          <div><h2 id="newCharTitle">Начать новый лист?</h2><p>Текущий лист будет заменён. Если он вам нужен, сохраните его кнопкой ниже или верните кнопкой «Отменить» в уведомлении.</p></div>
           <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>
         </div>
         <div class="modal-content">
@@ -9161,6 +9368,7 @@
         </div>
         <div class="modal-footer">
           <button class="btn" type="button" data-action="close-modal">Отмена</button>
+          <button class="btn" type="button" data-action="export-from-new-sheet">${icon('download')} Экспортировать текущий</button>
           <button class="btn" type="button" data-action="new-random">${icon('dice')} Случайный лист</button>
           <button class="btn" type="button" data-action="new-example">${icon('magic')} Пример по способу</button>
           <button class="btn btn-primary" type="button" data-action="new-blank">${icon('plus')} Чистый лист</button>
@@ -9173,10 +9381,53 @@
   // Import / export / toast
   // -----------------------------------------------------------------------
 
-  function showToast(message, type = 'success', duration = 3300) {
+  let undoSnapshots = new Map();
+
+  function rememberUndo(label) {
+    const undoId = uid('undo');
+    undoSnapshots.set(undoId, {
+      label: label || 'действие',
+      state: JSON.parse(JSON.stringify(state)),
+      at: Date.now(),
+    });
+    while (undoSnapshots.size > 8) undoSnapshots.delete(undoSnapshots.keys().next().value);
+    return undoId;
+  }
+
+  function showUndoToast(message, undoId, type = 'info', duration = 10000) {
+    showToast(message, type, duration, { label: 'Отменить', undoId });
+  }
+
+  function undoLastAction(undoId) {
+    const entry = undoSnapshots.get(undoId);
+    if (!entry) {
+      showToast('Это действие уже нельзя отменить', 'error');
+      return;
+    }
+    undoSnapshots.delete(undoId);
+    if (modalIsOpen()) closeModal();
+    state = entry.state;
+    saveState();
+    renderView(false);
+    showToast(`Отменено: ${entry.label}`, 'info');
+  }
+
+  function showToast(message, type = 'success', duration = 3300, action = null) {
     const node = document.createElement('div');
     node.className = `toast${type === 'error' ? ' is-error' : type === 'info' ? ' is-info' : ''}`;
-    node.textContent = message;
+    const text = document.createElement('span');
+    text.textContent = message;
+    node.appendChild(text);
+    if (action && action.undoId) {
+      node.classList.add('has-action');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'toast-action';
+      button.dataset.action = 'undo-last';
+      button.dataset.undoId = action.undoId;
+      button.textContent = action.label || 'Отменить';
+      node.appendChild(button);
+    }
     toastRoot.appendChild(node);
     window.setTimeout(() => {
       node.style.opacity = '0';
@@ -9537,6 +9788,75 @@
     showToast('Лист экспортирован в JSON', 'info');
   }
 
+  function importPreviewStats(character) {
+    const buckets = [
+      ['Навыки', (character.skills || []).length + (character.skillGroups || []).length],
+      ['Импланты', (character.augments || []).length],
+      ['Снаряжение', (character.weapons || []).length + (character.armor || []).length + (character.inventory || []).length + (character.cyberdecks || []).length + (character.vehicles || []).length],
+      ['Качества', (character.qualities || []).length],
+      ['Магия', (character.spells || []).length + (character.powers || []).length],
+    ];
+    return buckets;
+  }
+
+  function importPreviewDate(value) {
+    const date = value ? new Date(value) : null;
+    if (!date || Number.isNaN(date.getTime())) return 'дата не указана';
+    return date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function importPreviewHtml(pending) {
+    const info = pending.info;
+    const currentName = state.character.name || 'Безымянный бегущий';
+    const stats = importPreviewStats(pending.candidate.character)
+      .map(([label, value]) => `<span class="import-preview-stat"><strong>${fmt(value)}</strong><small>${esc(label)}</small></span>`)
+      .join('');
+    const alias = info.alias ? `«${esc(info.alias)}»` : '';
+    return `<div class="modal-backdrop">
+      <section class="modal modal-narrow import-preview" role="dialog" aria-modal="true" aria-labelledby="importPreviewTitle">
+        <div class="modal-head">
+          <div><h2 id="importPreviewTitle">Импорт листа</h2><p>Проверьте файл перед заменой. Текущий лист не изменится до подтверждения.</p></div>
+          <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>
+        </div>
+        <div class="modal-content">
+          <div class="import-preview-card">
+            <span class="micro">Файл листа</span>
+            <h3>${esc(info.name)}</h3>
+            <p>${alias ? `${alias} · ` : ''}${esc(info.metatype)} · ${esc(info.method)}</p>
+            <div class="import-preview-stats">${stats}</div>
+            <p class="save-note">Экспортирован: ${esc(info.exportedAt)} · Записей всего: ${fmt(info.total)}</p>
+          </div>
+          <p class="import-preview-current">Сейчас открыт лист: <strong>${esc(currentName)}</strong>.</p>
+          <ul class="import-preview-options">
+            <li><strong>Заменить лист</strong> — открыть импортированного персонажа вместо текущего. Прежний лист можно вернуть кнопкой «Отменить».</li>
+            <li><strong>Импортировать копией</strong> — сначала сохранить текущий лист в JSON-файл, затем открыть импортированного персонажа.</li>
+          </ul>
+        </div>
+        <div class="modal-footer import-preview-actions">
+          <button class="btn" type="button" data-action="close-modal">Отмена</button>
+          <button class="btn" type="button" data-action="confirm-import-copy">${icon('download')} Импортировать копией</button>
+          <button class="btn btn-primary" type="button" data-action="confirm-import-replace">Заменить лист</button>
+        </div>
+      </section>
+    </div>`;
+  }
+
+  function applyPendingImport(mode = 'replace') {
+    const pending = pendingImport;
+    if (!pending) return;
+    const theme = state.ui.theme;
+    const name = pending.info.name;
+    if (modalIsOpen()) closeModal();
+    if (mode === 'copy') exportCharacter();
+    const undoId = rememberUndo('Импорт листа');
+    state = pending.candidate;
+    state.ui.theme = theme;
+    pendingImport = null;
+    saveState();
+    renderView(false);
+    showUndoToast(mode === 'copy' ? `Импортирован лист: ${name} · текущий сохранён в файл` : `Лист импортирован: ${name}`, undoId, 'success', 10000);
+  }
+
   function importCharacterText(text) {
     try {
       const parsed = JSON.parse(text);
@@ -9551,13 +9871,23 @@
       const normalizedErrors = validateCharacterShape(candidate.character);
       if (normalizedErrors.length) throw new Error(`Некорректные поля: ${normalizedErrors.slice(0, 4).join(', ')}`);
       candidate.ui.activeTab = 'overview';
-      state = candidate;
-      saveState();
-      renderView(false);
-      showToast('Лист импортирован', 'success');
+      const character = candidate.character;
+      const stats = importPreviewStats(character);
+      pendingImport = {
+        candidate,
+        info: {
+          name: character.name || character.alias || 'Безымянный бегущий',
+          alias: character.alias || '',
+          metatype: currentMetatype(character).name,
+          method: creationMethodLabel(character.creation?.method),
+          exportedAt: importPreviewDate(parsed && parsed.exportedAt ? parsed.exportedAt : ''),
+          total: stats.reduce((sum, item) => sum + item[1], 0) + (character.contacts || []).length + (character.knowledge || []).length,
+        },
+      };
+      showModal(importPreviewHtml(pendingImport));
     } catch (error) {
       console.info('Импорт отклонён:', error?.message || error);
-      showToast('Не удалось прочитать JSON листа. Проверьте, что это экспорт из этого приложения.', 'error');
+      showToast(`Не удалось прочитать JSON листа: ${error?.message || 'проверьте, что это экспорт из этого приложения'}. Текущий лист не изменён.`, 'error', 5200);
     }
   }
 
@@ -9665,11 +9995,38 @@
     return bucket.find(entry => entry.uid === element.dataset.uid) || null;
   }
 
-  function removeEntryByUid(bucketName, entryUid) {
+  function removeEntryByUid(bucketName, entryUid, options = {}) {
     const bucket = state.character[bucketName];
     if (!Array.isArray(bucket)) return;
     const index = bucket.findIndex(entry => entry.uid === entryUid);
     if (index < 0) return;
+    if (bucketName === 'skillGroups' && !options.confirmed) {
+      const group = bucket[index];
+      const linked = (state.character.skills || []).filter(skill => skill.groupUid === entryUid);
+      const removedCount = linked.filter(skill => num(skill.rating) === 0).length;
+      const splitCount = linked.length - removedCount;
+      showModal(`<div class="modal-backdrop">
+        <section class="modal modal-narrow" role="dialog" aria-modal="true" aria-labelledby="removeGroupTitle">
+          <div class="modal-head">
+            <div><h2 id="removeGroupTitle">Удалить группу «${esc(group.name)}»?</h2><p>Это каскадная операция: она затронет не только саму группу, но и связанные навыки.</p></div>
+            <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть">${icon('close')}</button>
+          </div>
+          <div class="modal-content">
+            <div class="modal-text">
+              <p>${splitCount ? `${splitCount} ${plural(splitCount, ['навык', 'навыка', 'навыков'])} получат личный рейтинг группы и продолжат существовать отдельно.` : 'Связанные навыки с личным рейтингом останутся отдельными.'}</p>
+              ${removedCount ? `<p>${removedCount} ${plural(removedCount, ['навык', 'навыка', 'навыков'])} с нулевым личным рейтингом будут удалены из листа.</p>` : ''}
+              <p class="save-note">После удаления появится кнопка «Отменить» — группа и связанные навыки вернутся.</p>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn" type="button" data-action="close-modal">Оставить группу</button>
+            <button class="btn btn-danger" type="button" data-action="confirm-remove-skill-group" data-uid="${esc(entryUid)}">${icon('trash')} Удалить группу</button>
+          </div>
+        </section>
+      </div>`);
+      return;
+    }
+    const undoId = rememberUndo(`удаление: ${bucket[index].name || 'запись'}`);
     const [removed] = bucket.splice(index, 1);
     if (bucketName === 'skillGroups') {
       for (const skill of state.character.skills) {
@@ -9682,7 +10039,7 @@
     }
     saveState();
     renderView(true);
-    showToast(`Удалено: ${removed.name}`, 'info');
+    showUndoToast(`Удалено: ${removed.name}`, undoId, 'info', 10000);
   }
 
   function updateArrayNumber(element) {
@@ -9884,12 +10241,13 @@
 
   function resetCreationPlan() {
     const creation = getCreation();
+    const undoId = rememberUndo('сброс приоритетов');
     creation.priorities = { metatype: null, attributes: null, magic: null, skills: null, resources: null };
     creation.karmaToNuyen = 0;
     mobilePriorityCategory = null;
     saveState();
     renderView(true);
-    showToast('Приоритеты и обмен Кармы сброшены', 'info');
+    showUndoToast('Приоритеты и обмен Кармы сброшены', undoId, 'info', 10000);
   }
 
   // -----------------------------------------------------------------------
@@ -9963,7 +10321,12 @@
   function updateChrome() {
     const ch = state.character;
     document.getElementById('sidebarCharacter').innerHTML = sidebarCharacterHtml();
-    document.getElementById('mainNav').innerHTML = navHtml();
+    const mainNav = document.getElementById('mainNav');
+    mainNav.innerHTML = navHtml();
+    window.requestAnimationFrame(() => {
+      const activeItem = mainNav.querySelector('.nav-item.is-active');
+      if (activeItem) activeItem.scrollIntoView({ block: 'nearest' });
+    });
     const context = document.getElementById('topbarContext');
     if (context) {
       const title = state.ui.activeTab === 'overview' ? '' : ` / ${VIEW_LABELS[state.ui.activeTab] || ''}`;
@@ -10013,7 +10376,8 @@
     const previousScroll = main.scrollTop;
     if (metaDropdownOpen) closeMetatypeMenu();
     const renderer = VIEW_RENDERERS[state.ui.activeTab] || renderOverview;
-  main.innerHTML = `<div class="view${preserveScroll ? '' : ' is-entering'}">${updateBannerHtml()}${renderer()}</div>`;
+    document.body.classList.toggle('is-play-mode', isPlayMode());
+    main.innerHTML = `${gameHudHtml()}<div class="view${preserveScroll ? '' : ' is-entering'}">${updateBannerHtml()}${renderer()}</div>`;
     updateChrome();
     main.scrollTop = preserveScroll ? previousScroll : 0;
   }
@@ -10732,7 +11096,7 @@
     return null;
   }
 
-  function loadRandomCharacter(method = null) {
+  function loadRandomCharacter(method = null, undoId = null) {
     const chosen = method || randomPickOne(CREATION_METHODS).id;
     const character = buildRandomCharacter(chosen);
     if (!character) {
@@ -10743,20 +11107,22 @@
     state = createState(character, false);
     state.ui.theme = theme;
     state.ui.activeTab = 'creation';
+    state.character.creation.completed = false;
     mobilePriorityCategory = null;
     saveState();
     closeModal();
     closeMobileNav();
     renderView(false);
     main.querySelector('.view-title')?.focus({ preventScroll: true });
-    showToast(`Случайный лист: ${creationMethodLabel(chosen)}`, 'success');
+    showToast(`Случайный лист: ${creationMethodLabel(chosen)}`, 'success', undoId ? 10000 : 3300, undoId ? { label: 'Отменить', undoId } : null);
   }
 
-  function loadNewCharacter(useDemo, method = 'priority') {
+  function loadNewCharacter(useDemo, method = 'priority', undoId = null) {
     const theme = state.ui.theme;
     state = createState(useDemo ? buildDemoCharacter() : createBlankCharacter(), useDemo);
     state.ui.theme = theme;
     state.character.creation.method = useDemo ? 'priority' : (CREATION_METHODS.some(item => item.id === method) ? method : 'priority');
+    state.character.creation.completed = Boolean(useDemo);
     if (!useDemo && ['pointbuy', 'life'].includes(state.character.creation.method)) {
       state.character.creation.type = 'mundane';
       state.character.magic = 0;
@@ -10770,7 +11136,7 @@
     closeMobileNav();
     renderView(false);
     main.querySelector('.view-title')?.focus({ preventScroll: true });
-    showToast(useDemo ? 'Загружен пример персонажа' : `Создан новый лист: ${creationMethodLabel(state.character.creation.method)}`, useDemo ? 'info' : 'success');
+    showToast(useDemo ? 'Загружен пример персонажа' : `Создан новый лист: ${creationMethodLabel(state.character.creation.method)}`, useDemo ? 'info' : 'success', undoId ? 10000 : 3300, undoId ? { label: 'Отменить', undoId } : null);
   }
 
   // -----------------------------------------------------------------------
@@ -10843,6 +11209,12 @@
       }
       case 'picker-reset':
         resetPickerFilters();
+        break;
+      case 'picker-more':
+        if (pickerState) {
+          pickerState.visible = num(pickerState.visible, 80) + 80;
+          refreshPickerResults();
+        }
         break;
       case 'open-inventory':
         openInventoryModal();
@@ -11026,6 +11398,18 @@
       case 'open-import':
         document.getElementById('importFile')?.click();
         break;
+      case 'confirm-import-replace':
+        applyPendingImport('replace');
+        break;
+      case 'confirm-import-copy':
+        applyPendingImport('copy');
+        break;
+      case 'export-from-new-sheet':
+        exportCharacter();
+        break;
+      case 'undo-last':
+        undoLastAction(actionElement.dataset.undoId);
+        break;
       case 'export':
         exportCharacter();
         break;
@@ -11057,21 +11441,35 @@
       case 'reset-creation-plan':
         resetCreationPlan();
         break;
+      case 'finish-creation':
+        openCreationFinishModal();
+        break;
+      case 'confirm-finish-creation':
+        finalizeCreation();
+        break;
       case 'new-character':
         openNewCharacterModal();
         break;
-      case 'new-blank':
-        loadNewCharacter(false, selectedNewCharacterMethod());
+      case 'new-blank': {
+        const undoId = rememberUndo('Замена листа');
+        loadNewCharacter(false, selectedNewCharacterMethod(), undoId);
         break;
-      case 'new-random':
-        loadRandomCharacter(selectedNewCharacterMethod());
+      }
+      case 'new-random': {
+        const undoId = rememberUndo('Замена листа');
+        loadRandomCharacter(selectedNewCharacterMethod(), undoId);
         break;
-      case 'new-example':
-        loadCreationExample(selectedNewCharacterMethod());
+      }
+      case 'new-example': {
+        const undoId = rememberUndo('Замена листа');
+        loadCreationExample(selectedNewCharacterMethod(), undoId);
         break;
-      case 'new-demo':
-        loadNewCharacter(true);
+      }
+      case 'new-demo': {
+        const undoId = rememberUndo('Замена листа');
+        loadNewCharacter(true, 'priority', undoId);
         break;
+      }
       case 'demo-dismiss':
         state.isDemo = false;
         state.exampleId = null;
@@ -11094,6 +11492,12 @@
       case 'add-custom-weapon-mod':
         addCustomWeaponMod();
         break;
+      case 'confirm-remove-skill-group': {
+        const uidValue = actionElement.dataset.uid;
+        closeModal();
+        removeEntryByUid('skillGroups', uidValue, { confirmed: true });
+        break;
+      }
       case 'remove-row':
         removeEntryByUid(actionElement.dataset.arr, actionElement.dataset.uid);
         break;
@@ -11106,6 +11510,9 @@
         }
         break;
       }
+      case 'hud-step':
+        adjustHudTrack(actionElement.dataset.hudTrack, int(actionElement.dataset.hudDelta, 0));
+        break;
       case 'track': {
         const trackName = actionElement.dataset.track;
         const boxIndex = int(actionElement.dataset.index, 0);
@@ -11124,18 +11531,31 @@
         renderView(true);
         break;
       }
-      case 'reset-damage':
+      case 'reset-damage': {
+        const conditions = state.character.conditions || {};
+        if (!num(conditions.physical, 0) && !num(conditions.stun, 0) && !num(conditions.overflow, 0)) {
+          showToast('Счётчики состояния уже пусты', 'info');
+          break;
+        }
+        const undoId = rememberUndo('сброс урона');
         state.character.conditions = { physical: 0, stun: 0, overflow: 0 };
         saveState();
         renderView(true);
-        showToast('Счётчики состояния сброшены', 'info');
+        showUndoToast('Счётчики состояния сброшены', undoId, 'info', 10000);
         break;
-      case 'reset-edge':
+      }
+      case 'reset-edge': {
+        if (!num(state.character.edgeUsed, 0)) {
+          showToast('Грань уже восстановлена', 'info');
+          break;
+        }
+        const undoId = rememberUndo('сброс Грани');
         state.character.edgeUsed = 0;
         saveState();
         renderView(true);
-        showToast('Грань восстановлена', 'info');
+        showUndoToast('Грань восстановлена', undoId, 'info', 10000);
         break;
+      }
       case 'add-contact': {
         const contact = { uid: uid('contact'), name: '', role: '', connection: 1, loyalty: 1 };
         state.character.contacts.push(contact);
@@ -11213,6 +11633,7 @@
     if (target.id === 'pickerSearch') {
       if (pickerState) {
         pickerState.query = target.value;
+        pickerState.visible = 80;
         refreshPickerResults();
       }
       return;
@@ -11363,6 +11784,7 @@
     if (pickerState && ['pickerKind', 'pickerBook', 'pickerGroup', 'pickerAttribute', 'pickerPolarity'].includes(target.id)) {
       const keys = { pickerKind: 'kind', pickerBook: 'book', pickerGroup: 'group', pickerAttribute: 'attribute', pickerPolarity: 'polarity' };
       pickerState[keys[target.id]] = target.value;
+      pickerState.visible = 80;
       renderPickerModal(`#${target.id}`);
       return;
     }
@@ -11573,6 +11995,7 @@
     if (!(details instanceof HTMLDetailsElement) || details.id !== 'overviewBonuses') return;
     if (state.ui.overviewBonusesOpen === details.open) return;
     state.ui.overviewBonusesOpen = details.open;
+    state.ui.overviewBonusesTouched = true;
     saveState();
   }
 

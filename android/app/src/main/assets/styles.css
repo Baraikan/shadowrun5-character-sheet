@@ -10270,3 +10270,403 @@ textarea::placeholder {
   flex: 1 1 180px;
   min-width: 0;
 }
+
+/* Audit: safe import preview, undo toast and persistent save error banner. */
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.toast-action {
+  flex: none;
+  padding: 4px 9px;
+  color: var(--acid);
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+.save-error-banner {
+  position: fixed;
+  top: 68px;
+  right: 0;
+  left: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 20px;
+  color: var(--text);
+  background: rgba(var(--danger-rgb), 0.2);
+  border-bottom: 1px solid rgba(var(--danger-rgb), 0.55);
+  box-shadow: 0 12px 32px rgba(var(--shadow-rgb), 0.3);
+  backdrop-filter: blur(14px);
+  font-size: 12px;
+}
+
+.save-error-banner[hidden] {
+  display: none;
+}
+
+.save-error-banner span {
+  min-width: 0;
+}
+
+.import-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  background: rgba(var(--inset-rgb), 0.22);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.import-preview-card h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.import-preview-card > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.import-preview-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 7px 0 2px;
+}
+
+.import-preview-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 9px;
+  background: rgba(var(--wash-rgb), 0.026);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.import-preview-stat strong {
+  font-family: var(--mono);
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.import-preview-stat small {
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+.import-preview-current {
+  margin: 13px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.import-preview-current strong {
+  color: var(--text);
+}
+
+.import-preview-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 17px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.import-preview-options strong {
+  color: var(--text);
+}
+
+.import-preview-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 620px) {
+  .save-error-banner {
+    top: 62px;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 9px;
+    padding: 10px 13px;
+    font-size: 11px;
+  }
+
+  .import-preview-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media print {
+  .save-error-banner {
+    display: none !important;
+  }
+}
+
+/* Audit: persistent in-game HUD for condition tracks and Edge. */
+.game-hud {
+  position: sticky;
+  top: 0;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px clamp(14px, 2.2vw, 34px);
+  background: rgba(var(--chrome-rgb), 0.94);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.22);
+  backdrop-filter: blur(16px);
+}
+
+.game-hud-caption {
+  flex: none;
+  color: var(--dim);
+  font-family: var(--display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.game-hud-meters {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.game-hud-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px 4px 9px;
+  background: rgba(var(--inset-rgb), 0.28);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.game-hud-meter.is-danger.is-active {
+  background: rgba(var(--amber-rgb), 0.07);
+  border-color: rgba(var(--amber-rgb), 0.35);
+}
+
+.game-hud-meter.is-accent.is-active {
+  background: rgba(var(--accent-rgb), 0.07);
+  border-color: rgba(var(--accent-rgb), 0.32);
+}
+
+.game-hud-meter-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.game-hud-meter-label {
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.035em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.game-hud-meter strong {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.game-hud-controls {
+  display: flex;
+  gap: 3px;
+}
+
+.hud-step {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  color: var(--text);
+  background: rgba(var(--wash-rgb), 0.035);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hud-step:hover:not(:disabled) {
+  color: var(--acid);
+  border-color: rgba(var(--accent-rgb), 0.42);
+}
+
+.hud-step:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+@media (max-width: 900px) {
+  .game-hud {
+    padding: 6px 12px;
+  }
+
+  .game-hud-caption {
+    display: none;
+  }
+
+  .game-hud-meters {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .game-hud-meter {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 4px 5px;
+  }
+
+  .game-hud-meter-info {
+    align-items: center;
+  }
+
+  .game-hud-meter-label {
+    font-size: 9px;
+    letter-spacing: 0.015em;
+  }
+
+  .game-hud-meter strong {
+    font-size: 11px;
+  }
+
+  .hud-step {
+    width: 25px;
+    height: 25px;
+  }
+}
+
+@media (max-width: 390px) {
+  .game-hud {
+    padding: 5px 6px;
+  }
+
+  .game-hud-meters {
+    gap: 3px;
+  }
+
+  .game-hud-meter {
+    padding-inline: 2px;
+  }
+
+  .hud-step {
+    width: 23px;
+  }
+}
+
+@media print {
+  .game-hud {
+    display: none !important;
+  }
+}
+
+/* Audit: contextual roll buttons in skill, knowledge and weapon cards. */
+.skill-pool-row,
+.knowledge-card-pool-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.knowledge-card-pool-row {
+  justify-content: space-between;
+  margin-top: auto;
+}
+
+.skill-roll-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.weapon-pool-row .skill-roll-btn {
+  margin-left: auto;
+}
+
+.game-hud + .view {
+  padding-top: 14px;
+}
+
+/* Audit: creation and game modes do not mix their tools on the character sheet. */
+body.is-play-mode .character-counters-panel {
+  display: none;
+}
+
+body:not(.is-play-mode) #karmaAdvancementPanel {
+  display: none;
+}
+
+.creation-finish-panel {
+  border-color: rgba(var(--accent-rgb), 0.3);
+}
+
+.creation-finish-panel .panel-body > .save-note {
+  margin-top: 10px;
+}
+
+.creation-finish-panel .creation-finish-blockers {
+  color: var(--amber);
+}
+
+/* Audit: picker has a continuation instead of a silent 80-row cutoff. */
+.picker-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 4px 2px;
+  color: var(--dim);
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.picker-more .btn {
+  flex: none;
+}
+
+/* Audit: a knowledge note gets a full row instead of wrapping into the 80px rating column. */
+.knowledge-card-fields [data-key="note"] {
+  grid-column: 1 / -1;
+}
