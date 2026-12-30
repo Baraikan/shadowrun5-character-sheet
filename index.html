@@ -40,6 +40,17 @@
           <svg class="theme-glyph theme-glyph-to-dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.2A8.5 8.5 0 0 1 8.8 4a8.5 8.5 0 1 0 11.2 11.2Z"/></svg>
         </button>
         <span class="save-pill" id="savePill" role="status" aria-live="polite"><span class="save-dot" aria-hidden="true"></span><span id="saveText">Сохранено</span></span>
+        <div class="sheet-menu-wrap">
+          <button class="btn btn-ghost btn-sm sheet-menu-toggle" type="button" data-action="toggle-sheet-menu" aria-expanded="false" aria-controls="sheetMenu" title="Действия с листом">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"></path></svg>
+            <span>Лист</span>
+          </button>
+          <div class="sheet-menu" id="sheetMenu" hidden>
+            <button class="sheet-menu-item" type="button" data-action="open-import">Импорт листа</button>
+            <button class="sheet-menu-item" type="button" data-action="export">Экспорт листа</button>
+            <button class="sheet-menu-item" type="button" data-action="print">Печать</button>
+          </div>
+        </div>
         <button class="btn btn-ghost btn-sm" type="button" data-action="open-import" title="Загрузить лист из JSON" aria-label="Импорт">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3"/></svg>
           <span>Импорт</span>

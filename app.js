@@ -1517,30 +1517,40 @@
 
   const NAV_GROUPS = [
     {
-      label: 'Персонаж',
+      label: 'Игра',
       items: [
         { id: 'overview', label: 'Обзор', icon: 'overview' },
         { id: 'creation', label: 'Создание', icon: 'creation' },
+      ],
+    },
+    {
+      label: 'Лист',
+      items: [
         { id: 'character', label: 'Персонаж', icon: 'character' },
         { id: 'skills', label: 'Навыки', icon: 'skills' },
         { id: 'knowledge', label: 'Знания', icon: 'knowledge' },
         { id: 'qualities', label: 'Качества', icon: 'quality' },
+        { id: 'magic', label: 'Магия', icon: 'magic' },
+        { id: 'notes', label: 'Контакты и заметки', icon: 'notes' },
         { id: 'lifestyle', label: 'Уровень жизни', icon: 'home' },
-        { id: 'notes', label: 'Заметки', icon: 'notes' },
       ],
     },
     {
-      label: 'Снаряжение',
+      label: 'Имущество',
       items: [
         { id: 'gear', label: 'Снаряжение', icon: 'gear' },
-        { id: 'matrix', label: 'Матрица', icon: 'matrix' },
-        { id: 'augments', label: 'Аугментации', icon: 'augment' },
-        { id: 'magic', label: 'Магия', icon: 'magic' },
-        { id: 'vehicles', label: 'Транспорт', icon: 'vehicle' },
+        { id: 'matrix', label: 'Кибердека', icon: 'matrix' },
+        { id: 'augments', label: 'Импланты и препараты', icon: 'augment' },
+        { id: 'vehicles', label: 'Транспорт и дроны', icon: 'vehicle' },
       ],
     },
-    { label: 'Книги', items: [{ id: 'library', label: 'Библиотека', icon: 'library' }] },
-    { label: 'Мастеру', items: [{ id: 'gmscreen', label: 'Ширма мастера', icon: 'gmscreen' }] },
+    {
+      label: 'Справочник',
+      items: [
+        { id: 'library', label: 'Каталог', icon: 'library' },
+        { id: 'gmscreen', label: 'Ширма ведущего', icon: 'gmscreen' },
+      ],
+    },
   ];
   const VALID_VIEWS = NAV_GROUPS.flatMap(group => group.items.map(item => item.id));
   const VIEW_LABELS = Object.fromEntries(NAV_GROUPS.flatMap(group => group.items.map(item => [item.id, item.label])));
@@ -6396,7 +6406,7 @@
         <button class="btn" type="button" data-nav="magic">Магия</button>
         <button class="btn" type="button" data-nav="gear">Снаряжение</button>
       </div>
-      <p class="save-note point-buy-unknown">Вкладки «Матрица» и «Транспорт» тоже входят в снаряжение. Комплексные формы и фокусы в этот реестр пока не входят — их нужно учитывать отдельно.</p>
+      <p class="save-note point-buy-unknown">Вкладки «Кибердека» и «Транспорт и дроны» тоже входят в снаряжение. Комплексные формы и фокусы в этот реестр пока не входят — их нужно учитывать отдельно.</p>
     `;
   }
 
@@ -6533,7 +6543,7 @@
       </div>
       <div class="quality-row-controls">
         ${levelControl}
-        <input class="note-input" type="text" data-arr="qualities" data-uid="${esc(q.uid)}" data-key="note" value="${esc(q.note || '')}" placeholder="Уточнение: атрибут, дух, кодекс…" aria-label="Примечание к качеству ${esc(q.name)}">
+        <textarea class="note-input" rows="1" data-arr="qualities" data-uid="${esc(q.uid)}" data-key="note" placeholder="Уточнение: атрибут, дух, кодекс…" aria-label="Примечание к качеству ${esc(q.name)}">${esc(q.note || '')}</textarea>
       </div>
       ${summary ? `<details class="quality-effect"><summary>Что делает</summary><p>${esc(summary)}</p></details>` : ''}
     </div>`;
@@ -6640,7 +6650,7 @@
       ${!entry.costKnown ? '<div class="warning-text">Цена не указана в каталоге — введите её вручную.</div>' : ''}
       ${(entry.mods || []).length ? `<div class="save-note">Модификаций: ${entry.mods.length} · их стоимость +${fmtMoney(weaponModsCost(entry))}</div>` : ''}
       ${wirelessNoteHtml(entry)}
-      <input class="note-input" type="text" data-arr="weapons" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: обвес, боеприпасы, кобура…" aria-label="Заметка к оружию ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="weapons" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: обвес, боеприпасы, кобура…" aria-label="Заметка к оружию ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
   }
 
@@ -6703,7 +6713,7 @@
       </div>
       ${armorModsSectionHtml(entry)}
       ${wirelessNoteHtml(entry)}
-      <input class="note-input" type="text" data-arr="armor" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: цвет, подкладка, модификации…" aria-label="Заметка к броне ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="armor" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: цвет, подкладка, модификации…" aria-label="Заметка к броне ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
   }
 
@@ -6820,7 +6830,7 @@
       </div>
       <p class="street-gear-description">${esc(entry.summary || '')}</p>
       ${wirelessNoteHtml(entry)}
-      <input class="note-input" type="text" data-arr="cyberdecks" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: загруженные программы, хост, канал…" aria-label="Заметка к деке ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="cyberdecks" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: загруженные программы, хост, канал…" aria-label="Заметка к деке ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
   }
 
@@ -6912,7 +6922,7 @@
     const matrixEntries = inventoryMatrixList();
     const matrixCost = cyberdeckTotalCost(ch) + matrixEntries.reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
     return `
-      ${viewHead('Матрица', 'Матрица нетраннера', 'Кибердека нетраннера: модели, рейтинг устройства, Атака, Скрытность, Обработка данных, Фаервол и программы. Комлинки, метки и прочее снаряжение нетраннера перенесены в «Снаряжение» → «Снаряжение нетраннера». Беспроводные бонусы зависят от переключателя Онлайн/Офлайн на каждой позиции.')}
+    ${viewHead('Матрица', 'Кибердека', 'Кибердека нетраннера: модели, рейтинг устройства, Атака, Скрытность, Обработка данных, Фаервол и программы. Комлинки, метки и прочее снаряжение нетраннера перенесены в «Снаряжение» → «Снаряжение нетраннера». Беспроводные бонусы зависят от переключателя Онлайн/Офлайн на каждой позиции.')}
       <div class="summary-strip">
         ${summaryBox('Кибердеки', `${ch.cyberdecks.length} <small>${plural(ch.cyberdecks.length, ['дека', 'деки', 'дек'])}</small>`)}
         ${summaryBox('Стоимость Матрицы', `${fmtMoney(matrixCost)}`)}
@@ -6946,7 +6956,7 @@
       ['matrix', 'Снаряжение нетраннера', matrixEntries.length],
     ];
     return `
-      ${viewHead('Арсенал', 'Снаряжение', 'Оружие, броня, уличное снаряжение и снаряжение нетраннера. Кибердека осталась на вкладке «Матрица». Броня складывается из отмеченных предметов; снаряжение и модификации входят в стоимость.', pickerTrigger('Добавить оружие', 'weapon', 'Добавить оружие'))}
+      ${viewHead('Арсенал', 'Снаряжение', 'Оружие, броня, уличное снаряжение и снаряжение нетраннера. Кибердека осталась на вкладке «Кибердека». Броня складывается из отмеченных предметов; снаряжение и модификации входят в стоимость.', pickerTrigger('Добавить оружие', 'weapon', 'Добавить оружие'))}
       <div class="summary-strip">
         ${summaryBox('Броня сейчас', `${fmt(d.armor)} <small>${d.armorFromItems ? `(${fmt(d.armorFromItems)} с вещей + ${fmt(d.adjustments.armor)} поправка)` : 'по поправкам'}</small>`)}
         ${summaryBox('Оружие', `${ch.weapons.length} <small>${plural(ch.weapons.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
@@ -7149,7 +7159,7 @@
       ${!entry.costKnown || !entry.essenceKnown ? '<div class="warning-text">В источнике значение не указано или приведено формулой — введите базовые цену и Сущность вручную.</div>' : ''}
       <div class="save-note">Сорт «${esc(grade.label)}»: Сущность ×${esc(fmtAuto(grade.essence, 2))}, цена ×${esc(fmtAuto(grade.cost, 2))}.</div>
       ${wirelessNoteHtml(entry)}
-      <input class="note-input" type="text" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: где установлено, побочные эффекты…" aria-label="Заметка к ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: где установлено, побочные эффекты…" aria-label="Заметка к ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
   }
 
@@ -7160,7 +7170,7 @@
     const unknown = ch.augments.filter(entry => !entry.costKnown || !entry.essenceKnown).length;
     const essencePercent = clamp((d.usedEssence / 6) * 100, 0, 100);
     return `
-      ${viewHead('Хром и биология', 'Аугментации', 'Кибервэр, биовэр, нанотех, генетика и препараты. Сорт меняет Сущность и цену: Альфа — 0,8 и ×2, Бета — 0,7 и ×4, Дельта — 0,5 и ×10. Базовые значения можно поправить вручную.', pickerTrigger('Добавить аугментацию', AUGMENT_KINDS, 'Добавить аугментацию или препарат'))}
+      ${viewHead('Хром и биология', 'Импланты и препараты', 'Кибервэр, биовэр, нанотех, генетика и препараты. Сорт меняет Сущность и цену: Альфа — 0,8 и ×2, Бета — 0,7 и ×4, Дельта — 0,5 и ×10. Базовые значения можно поправить вручную.', pickerTrigger('Добавить аугментацию', AUGMENT_KINDS, 'Добавить аугментацию или препарат'))}
       <section class="panel">
         <div class="panel-head">
           <div><h2>Сущность и вложения</h2><p>Сущность = 6 − сумма эффективной Сущности установленного. Учитывайте Несовместимость и правила вашей игры для генетики, нанотеха и препаратов.</p></div>
@@ -7208,7 +7218,7 @@
       </div>
       <div class="stat-chips line-item-full">${statChips(entry.stats, 6)}</div>
       ${spellSummaryFor(entry) ? `<details class="augment-effect"><summary>Что делает</summary><p>${esc(spellSummaryFor(entry))}</p></details>` : ''}
-      <input class="note-input" type="text" data-arr="spells" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: формула, фок, особые условия…" aria-label="Заметка к заклинанию ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="spells" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: формула, фок, особые условия…" aria-label="Заметка к заклинанию ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </div>`;
   }
 
@@ -7234,7 +7244,7 @@
       </div>
       ${autoBonusChipsHtml('power', entry)}
       ${powerSummaryFor(entry) ? `<details class="augment-effect"><summary>Что делает</summary><p>${esc(powerSummaryFor(entry))}</p></details>` : ''}
-      <input class="note-input" type="text" data-arr="powers" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: эффект, ограничение, активация…" aria-label="Заметка к силе ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="powers" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: эффект, ограничение, активация…" aria-label="Заметка к силе ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </div>`;
   }
 
@@ -7408,7 +7418,7 @@
       ${vehicleAddonsPanelHtml(entry)}
       ${!entry.costKnown ? '<div class="warning-text">Цена не указана — введите её вручную.</div>' : ''}
       ${wirelessNoteHtml(entry)}
-      <input class="note-input" type="text" data-arr="vehicles" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: имя машины, тюнинг, оружие, хозяин…" aria-label="Заметка к ${esc(entry.name)}">
+      <textarea class="note-input" rows="1" data-arr="vehicles" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: имя машины, тюнинг, оружие, хозяин…" aria-label="Заметка к ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
   }
 
@@ -7417,7 +7427,7 @@
     const total = ch.vehicles.reduce((sum, entry) => sum + vehicleEffectiveUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0);
     const drones = ch.vehicles.filter(entry => entry.kind === 'drone').length;
     return `
-      ${viewHead('Колеса, крылья и дроны', 'Транспорт', 'Наземные, водные и воздушные машины, а также дроны из Rigger 5.0. Характеристики и цена берутся из каталога, количество и заметки редактируются.', pickerTrigger('Добавить транспорт', 'vehicle,drone', 'Добавить транспорт или дрон'))}
+      ${viewHead('Колеса, крылья и дроны', 'Транспорт и дроны', 'Наземные, водные и воздушные машины, а также дроны из Rigger 5.0. Характеристики и цена берутся из каталога, количество и заметки редактируются.', pickerTrigger('Добавить транспорт', 'vehicle,drone', 'Добавить транспорт или дрон'))}
       <div class="summary-strip">
         ${summaryBox('Транспорт и дроны', `${ch.vehicles.length} <small>${plural(ch.vehicles.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Из них дронов', String(drones))}
@@ -7453,7 +7463,7 @@
   function renderNotes() {
     const ch = state.character;
     return `
-      ${viewHead('Между бегами', 'Заметки и контакты', 'История персонажа, цели, долги и связи. Контакты хранятся отдельно, чтобы не искать их среди длинного текста.')}
+      ${viewHead('Между бегами', 'Контакты и заметки', 'История персонажа, цели, долги и связи. Контакты хранятся отдельно, чтобы не искать их среди длинного текста.')}
       <div class="grid grid-main-side">
         <section class="panel">
           <div class="panel-head">
@@ -7766,7 +7776,7 @@
     }).join('');
     const quickNotes = GM_QUICK_NOTES.map(([label, value]) => `<div class="gm-cheat-item"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('');
     return `
-      ${viewHead('Стол ведущего', 'Ширма мастера', 'Сводные таблицы из официальной ширмы Shadowrun 5 и основной книги: проверки, бой, Матрица, социум и оплата. Карточки можно сворачивать; спорные случаи остаются на усмотрение ведущего.', `<button class="btn btn-sm" type="button" data-action="open-dice">${icon('dice')} Бросить кубики</button>`)}
+      ${viewHead('Стол ведущего', 'Ширма ведущего', 'Сводные таблицы из официальной ширмы Shadowrun 5 и основной книги: проверки, бой, Матрица, социум и оплата. Карточки можно сворачивать; спорные случаи остаются на усмотрение ведущего.', `<button class="btn btn-sm" type="button" data-action="open-dice">${icon('dice')} Бросить кубики</button>`)}
       <section class="gm-cheat-strip" aria-label="Коротко о главном">${quickNotes}</section>
       <section class="panel gm-screen-panel">
         <div class="panel-body">
@@ -7794,7 +7804,7 @@
     const groups = libraryGroupValues(tab);
     const groupOptions = `<option value="all"${lib.group === 'all' ? ' selected' : ''}>Все подтипы</option>` + groups.map(group => `<option value="${esc(group)}"${lib.group === group ? ' selected' : ''}>${esc(group)}</option>`).join('');
     return `
-      ${viewHead('Справочник', 'Библиотека', `${fmt(ALL_CATALOG.length)} ${plural(ALL_CATALOG.length, ['позиция', 'позиции', 'позиций'])} из семи книг: оружие и броня, аугментации, транспорт, заклинания, силы и качества. Ищите по названию и добавляйте нужное в лист.`)}
+      ${viewHead('Справочник', 'Каталог', `${fmt(ALL_CATALOG.length)} ${plural(ALL_CATALOG.length, ['позиция', 'позиции', 'позиций'])} из семи книг: оружие и броня, аугментации, транспорт, заклинания, силы и качества. Ищите по названию и добавляйте нужное в лист.`)}
       <section class="panel">
         <div class="panel-body">
           <div class="lib-tabs" role="tablist" aria-label="Категории библиотеки">${tabsHtml}</div>
@@ -7853,6 +7863,7 @@
     // исходную кнопку-инициатор, а не элемент исчезающего окна.
     if (active && active !== document.body && !modalRoot().contains(active)) lastFocusedBeforeModal = active;
     modalRoot().innerHTML = html;
+    autoGrowNoteFields(modalRoot());
     document.body.classList.add('modal-open');
     const appShell = document.querySelector('.app-shell');
     if (appShell) appShell.inert = true;
@@ -8185,7 +8196,7 @@
       ${weaponModSummary(mod) ? `<p class="weapon-mod-row-summary">${esc(weaponModSummary(mod))}</p>` : ''}
       <div class="weapon-mod-row-fields">
         <label class="mini-field">Цена модификации<input class="input" type="number" data-weapon-mod-cost="${esc(mod.uid)}" value="${esc(mod.cost || 0)}" min="0" step="1"></label>
-        <input class="note-input" type="text" data-weapon-mod-note="${esc(mod.uid)}" value="${esc(mod.note || '')}" placeholder="Что меняет: прицел, обвес, режим…" aria-label="Заметка к модификации ${esc(mod.name)}">
+        <textarea class="note-input" rows="1" data-weapon-mod-note="${esc(mod.uid)}" placeholder="Что меняет: прицел, обвес, режим…" aria-label="Заметка к модификации ${esc(mod.name)}">${esc(mod.note || '')}</textarea>
       </div>
     </div>`).join('');
   }
@@ -8252,6 +8263,7 @@
   function renderWeaponModal() {
     if (!weaponModalState) return;
     modalRoot().innerHTML = weaponModalHtml();
+    autoGrowNoteFields(modalRoot());
   }
 
   function resetPickerFilters() {
@@ -8429,7 +8441,7 @@
           <div class="inventory-row-fields optics-host-fields">
             <span class="inventory-host-cost"><small>Цена устройства</small><strong>${fmtMoney(baseCost)}</strong></span>
             <span class="inventory-host-cost"><small>Итого с комплектующими</small><strong>${fmtMoney(totalCost)}</strong></span>
-            <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: модель, цвет, где лежит…" aria-label="Заметка к ${esc(title)}">
+            <textarea class="note-input" rows="1" data-inventory-field="note" data-uid="${esc(entry.uid)}" placeholder="Заметка: модель, цвет, где лежит…" aria-label="Заметка к ${esc(title)}">${esc(entry.note || '')}</textarea>
           </div>
           ${inventoryAccessoryPanelHtml(entry)}
           ${wirelessNoteHtml(entry)}
@@ -8462,7 +8474,7 @@
           ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
           <div class="inventory-row-fields inventory-row-extra-fields">
             <label class="mini-field">Цена за ед.<input class="input" type="number" min="0" step="1" data-inventory-field="cost" data-uid="${esc(entry.uid)}" value="${esc(entry.cost)}"></label>
-            <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: где лежит, остаток…" aria-label="Заметка к ${esc(entry.name)}">
+            <textarea class="note-input" rows="1" data-inventory-field="note" data-uid="${esc(entry.uid)}" placeholder="Заметка: где лежит, остаток…" aria-label="Заметка к ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
           </div>
           ${wirelessNoteHtml(entry)}
         </div>
@@ -8573,6 +8585,7 @@
   function renderInventoryModal() {
     if (!inventoryModalState) return;
     modalRoot().innerHTML = inventoryModalHtml();
+    autoGrowNoteFields(modalRoot());
   }
 
   function addInventoryItemFromCatalog(itemId, ratingValue = null, capacityValue = null) {
@@ -10469,12 +10482,22 @@
     gmscreen: renderGmScreen,
   };
 
+  function autoGrowNoteFields(root = document) {
+    const areas = root?.matches?.('textarea.note-input') ? [root] : [...(root?.querySelectorAll?.('textarea.note-input') || [])];
+    for (const area of areas) {
+      area.style.height = 'auto';
+      const minHeight = parseFloat(getComputedStyle(area).minHeight) || 0;
+      area.style.height = `${Math.max(minHeight, area.scrollHeight + 2)}px`;
+    }
+  }
+
   function renderView(preserveScroll = false) {
     const previousScroll = main.scrollTop;
     if (metaDropdownOpen) closeMetatypeMenu();
     const renderer = VIEW_RENDERERS[state.ui.activeTab] || renderOverview;
     document.body.classList.toggle('is-play-mode', isPlayMode());
     main.innerHTML = `${gameHudHtml()}<div class="view${preserveScroll ? '' : ' is-entering'}">${updateBannerHtml()}${renderer()}</div>`;
+    autoGrowNoteFields(main);
     updateChrome();
     main.scrollTop = preserveScroll ? previousScroll : 0;
   }
@@ -10491,6 +10514,23 @@
     saveState();
     renderView(false);
     main.querySelector('.view-title')?.focus({ preventScroll: true });
+  }
+
+  function closeSheetMenu() {
+    const menu = document.getElementById('sheetMenu');
+    const toggle = document.querySelector('.sheet-menu-toggle');
+    if (menu) menu.hidden = true;
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleSheetMenu() {
+    const menu = document.getElementById('sheetMenu');
+    const toggle = document.querySelector('.sheet-menu-toggle');
+    if (!menu || !toggle) return;
+    const willOpen = menu.hidden;
+    menu.hidden = !willOpen;
+    toggle.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) window.requestAnimationFrame(() => menu.querySelector('button')?.focus({ preventScroll: true }));
   }
 
   function closeMobileNav() {
@@ -11244,6 +11284,8 @@
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (metaDropdownOpen && !target.closest('.meta-picker')) closeMetatypeMenu();
+    if (target.closest('#sheetMenu [data-action]')) closeSheetMenu();
+    else if (!target.closest('.sheet-menu-wrap')) closeSheetMenu();
     if (target.classList.contains('modal-backdrop')) {
       closeModal();
       return;
@@ -11492,6 +11534,9 @@
       case 'close-modal':
         closeModal();
         break;
+      case 'toggle-sheet-menu':
+        toggleSheetMenu();
+        break;
       case 'open-import':
         document.getElementById('importFile')?.click();
         break;
@@ -11739,6 +11784,9 @@
     if (target.id === 'exportFileName') {
       exportFilenamePreviewHtml();
       return;
+    }
+    if (target instanceof HTMLTextAreaElement && target.classList.contains('note-input')) {
+      autoGrowNoteFields(target);
     }
     if (target.id === 'pickerSearch') {
       if (pickerState) {
@@ -12102,7 +12150,9 @@
 
   function handleDetailsToggle(event) {
     const details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || details.id !== 'overviewBonuses') return;
+    if (!(details instanceof HTMLDetailsElement)) return;
+    if (details.open) autoGrowNoteFields(details);
+    if (details.id !== 'overviewBonuses') return;
     if (state.ui.overviewBonusesOpen === details.open) return;
     state.ui.overviewBonusesOpen = details.open;
     state.ui.overviewBonusesTouched = true;
@@ -12125,6 +12175,7 @@
       if (event.key !== 'Escape') return;
       if (modalIsOpen()) closeModal();
       else if (metaDropdownOpen) closeMetatypeMenu();
+      else if (!document.getElementById('sheetMenu')?.hidden) closeSheetMenu();
       else closeMobileNav();
     });
     applyTheme(state.ui.theme);

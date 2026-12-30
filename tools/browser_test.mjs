@@ -184,7 +184,9 @@ async function testFlow() {
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
   check('Все метатипы, метаварианты, метаразумные и оборотни загружены', initial.data.metatypes === 36, `получено ${initial.data.metatypes}`);
   const navLabels = await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].map(item => item.textContent.trim())");
-  check('Добавлены вкладки «Знания», «Матрица» и «Ширма мастера»', navLabels.includes('Знания') && navLabels.includes('Матрица') && navLabels.includes('Ширма мастера'), JSON.stringify(navLabels));
+  check('Добавлены вкладки «Знания», «Кибердека» и «Ширма ведущего»', navLabels.includes('Знания') && navLabels.includes('Кибердека') && navLabels.includes('Ширма ведущего'), JSON.stringify(navLabels));
+  const navHubs = await evaluate(`(() => { const groups = []; let current = null; for (const node of document.querySelectorAll('#mainNav > *')) { if (node.classList.contains('nav-label')) { current = { label: node.textContent.trim(), items: [] }; groups.push(current); } else if (node.classList.contains('nav-item') && current) current.items.push(node.dataset.nav || ''); } return groups; })()`);
+  check('Навигация собрана в четыре хаба: «Игра», «Лист», «Имущество», «Справочник»; «Магия» перенесена из имущества в лист', JSON.stringify(navHubs) === JSON.stringify([{ label: 'Игра', items: ['overview', 'creation'] }, { label: 'Лист', items: ['character', 'skills', 'knowledge', 'qualities', 'magic', 'notes', 'lifestyle'] }, { label: 'Имущество', items: ['gear', 'matrix', 'augments', 'vehicles'] }, { label: 'Справочник', items: ['library', 'gmscreen'] }]), JSON.stringify(navHubs));
   const themeDefault = await evaluate(`(() => {
     const toggle = document.getElementById('themeToggle');
     const options = [...document.querySelectorAll('.theme-option')];
@@ -244,10 +246,10 @@ async function testFlow() {
 
   // --- GM screen: official Shadowrun 5 reference tables as a separate tab ---
   await click('#mainNav [data-nav="gmscreen"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера'", 'GM screen view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма ведущего'", 'GM screen view');
   await sleep(100);
   const activeNavVisibility = await evaluate(`(() => { const active = document.querySelector('#mainNav .nav-item.is-active'); const sidebar = document.getElementById('sidebar'); if (!active || !sidebar) return null; const ar = active.getBoundingClientRect(); const sr = sidebar.getBoundingClientRect(); return { label: active.textContent.replace(/\\s+/g, ' ').trim(), activeTop: Math.round(ar.top), activeBottom: Math.round(ar.bottom), sidebarTop: Math.round(sr.top), sidebarBottom: Math.round(sr.bottom), sidebarScrollTop: Math.round(sidebar.scrollTop) }; })()`);
-  check('После перехода к нижнему разделу активный пункт меню автоматически прокручивается в видимую область', activeNavVisibility && activeNavVisibility.label.startsWith('Ширма мастера') && activeNavVisibility.activeTop >= activeNavVisibility.sidebarTop - 1 && activeNavVisibility.activeBottom <= activeNavVisibility.sidebarBottom + 1, JSON.stringify(activeNavVisibility));
+  check('После перехода к нижнему разделу активный пункт меню автоматически прокручивается в видимую область', activeNavVisibility && activeNavVisibility.label.startsWith('Ширма ведущего') && activeNavVisibility.activeTop >= activeNavVisibility.sidebarTop - 1 && activeNavVisibility.activeBottom <= activeNavVisibility.sidebarBottom + 1, JSON.stringify(activeNavVisibility));
   const gmInitial = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('#gmScreenResults .gm-card')];
     const tabs = [...document.querySelectorAll('.gm-category-tab')];
@@ -259,7 +261,7 @@ async function testFlow() {
     const matrixText = document.querySelector('#gmScreenResults [data-gm-card="matrix-actions"]')?.textContent.replace(/\\s+/g, ' ') || '';
     return {
       activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '',
-      group: [...document.querySelectorAll('#mainNav .nav-label')].some(node => node.textContent.trim() === 'Мастеру'),
+      group: [...document.querySelectorAll('#mainNav .nav-label')].some(node => node.textContent.trim() === 'Справочник'),
       cards: cards.length, open: cards.filter(card => card.open).length,
       tabs: tabs.map(tab => tab.textContent.replace(/\\s+/g, ' ').trim()),
       activeCategory: tabs.find(tab => tab.classList.contains('is-active'))?.dataset.tab || '',
@@ -273,7 +275,7 @@ async function testFlow() {
       sourceSample: [sourceOf('success-thresholds'), sourceOf('ranges')],
     };
   })()`);
-  check('Новая вкладка «Ширма мастера» открывается из группы «Мастеру» и содержит 22 раздела официальной ширмы', gmInitial.activeTab === 'gmscreen' && gmInitial.group && gmInitial.cards === 22 && gmInitial.open === 22 && gmInitial.sources === 22 && gmInitial.tabs.join('|') === 'Все 22|Проверки 4|Бой 8|Социум 7|Матрица 2|Оплата 1' && gmInitial.activeCategory === 'all' && gmInitial.cheat === 6 && gmInitial.hasRanges && gmInitial.hasActions && gmInitial.hasMatrix && gmInitial.hasRewards && gmInitial.hasAura && gmInitial.sourceSample[0] === 'ОКП, с. 47' && gmInitial.sourceSample[1] === 'ОКП, с. 197', JSON.stringify(gmInitial));
+  check('Новая вкладка «Ширма ведущего» открывается из группы «Справочник» и содержит 22 раздела официальной ширмы', gmInitial.activeTab === 'gmscreen' && gmInitial.group && gmInitial.cards === 22 && gmInitial.open === 22 && gmInitial.sources === 22 && gmInitial.tabs.join('|') === 'Все 22|Проверки 4|Бой 8|Социум 7|Матрица 2|Оплата 1' && gmInitial.activeCategory === 'all' && gmInitial.cheat === 6 && gmInitial.hasRanges && gmInitial.hasActions && gmInitial.hasMatrix && gmInitial.hasRewards && gmInitial.hasAura && gmInitial.sourceSample[0] === 'ОКП, с. 47' && gmInitial.sourceSample[1] === 'ОКП, с. 197', JSON.stringify(gmInitial));
   await screenshot('91-gm-screen.png');
   const gmCollapse = await evaluate(`(() => {
     const card = document.querySelector('#gmScreenResults [data-gm-card="success-thresholds"]');
@@ -311,7 +313,7 @@ async function testFlow() {
   await setValue('#gmSearch', 'Брутфорс');
   await sleep(80);
   await send('Page.reload');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера' && !!document.getElementById('gmSearch')", 'GM screen after reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма ведущего' && !!document.getElementById('gmSearch')", 'GM screen after reload');
   const gmPersisted = await evaluate(`({
     query: document.getElementById('gmSearch')?.value || '',
     active: document.querySelector('.gm-category-tab.is-active')?.dataset.tab || '',
@@ -866,8 +868,8 @@ async function testFlow() {
 
   // --- Library: tabs, search, adding to the sheet ---
   await click('#mainNav [data-nav="library"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Библиотека'", 'library view');
-  check('Библиотека показывает карточки каталога', await count('.lib-card') > 20, `карточек ${await count('.lib-card')}`);
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Каталог'", 'library view');
+  check('Каталог показывает карточки каталога', await count('.lib-card') > 20, `карточек ${await count('.lib-card')}`);
   await setValue('#librarySearch', 'пистолет');
   const gunSearchCount = await count('.lib-card');
   check('Поиск по библиотеке находит оружие', gunSearchCount > 0 && await evaluate("document.getElementById('libraryResults').textContent.includes('Показано')"), `результатов ${gunSearchCount}`);
@@ -911,7 +913,7 @@ async function testFlow() {
 
   // --- Augments: grade and rating mathematics ---
   await click('#mainNav [data-nav="augments"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments view');
   const augmentResult = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('#mainContent .item-card')];
     const card = cards.find(item => item.querySelector('.item-title')?.textContent.includes('Усилители реакции'));
@@ -1164,11 +1166,11 @@ async function testFlow() {
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'skill table roll modal closed');
 
   await click('#mainNav [data-nav="library"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Библиотека'", 'library screenshot');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Каталог'", 'library screenshot');
   await screenshot('04-library.png');
 
   await click('#mainNav [data-nav="augments"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments screenshot');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments screenshot');
   await screenshot('05-augments.png');
 
   await click('#mainNav [data-nav="magic"]');
@@ -1190,6 +1192,18 @@ async function testFlow() {
   check('Кнопка в карточке оружия открывает контекстный бросок атаки с пулом и формулой', weaponCardRollModal.contextKind === 'weapon' && weaponCardRollModal.context === 'Атака: Арес Лайт Фаер 75' && weaponCardRollModal.badge === 'Оружие' && weaponCardRollModal.pool === weaponRollButton.pool && weaponCardRollModal.detail.includes('Пистолеты'), JSON.stringify(weaponCardRollModal));
   await click('.dice-modal .modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'weapon roll modal closed');
+  const multilineNote = await evaluate(`(() => {
+    const area = document.querySelector('#mainContent textarea.note-input');
+    if (!area) return null;
+    const original = area.value;
+    area.value = 'Первая строка длинной заметки оружия.\\nВторая строка: обвес, боеприпасы и кобура.\\nТретья строка: напоминание мастеру.';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    const first = { tag: area.tagName, value: area.value, height: Math.round(area.getBoundingClientRect().height), scrollHeight: area.scrollHeight, clientHeight: area.clientHeight, rows: area.rows };
+    area.value = original;
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    return { ...first, restored: area.value === original, restoredHeight: Math.round(area.getBoundingClientRect().height) };
+  })()`);
+  check('Заметки в карточках стали многострочными textarea и автоматически растут под длинный текст', multilineNote && multilineNote.tag === 'TEXTAREA' && multilineNote.rows === 1 && multilineNote.value.includes('Вторая строка') && multilineNote.value.includes('Третья строка') && multilineNote.height > 50 && multilineNote.clientHeight >= multilineNote.scrollHeight - 2 && multilineNote.restored && multilineNote.restoredHeight < multilineNote.height, JSON.stringify(multilineNote));
 
   // --- Creation: priority matrix and live counters ---
   await click('#mainNav [data-nav="creation"]');
@@ -1800,7 +1814,7 @@ async function testFlow() {
 
   // --- Contacts: new row stays inside the panel ---
   await click('#mainNav [data-nav="notes"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Заметки и контакты'", 'contacts view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты и заметки'", 'contacts view');
   await click('[data-action="add-contact"]');
   await sleep(150);
   const contactsLayout = await evaluate(`(() => {
@@ -1934,7 +1948,7 @@ async function testFlow() {
   // --- Augment add dialog and rating-driven values ---
   await reloadToDemo();
   await click('#mainNav [data-nav="augments"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments feature view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments feature view');
   const autoBonusCardLayout = await evaluate(`(() => {
     const shown = el => {
       if (!el) return false;
@@ -2048,7 +2062,7 @@ async function testFlow() {
   })()`);
   await sleep(150);
   await send('Page.reload');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments after reload with manual price');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments after reload with manual price');
   const manualAfterReload = await stored();
   const wiredAfterReload = manualAfterReload.character.augments.find(item => item.name.includes('Вшитые рефлексы'));
   check('Ручная правка цены рейтингового импланта переживает перезагрузку', wiredAfterReload?.unitCost === 50000, JSON.stringify({ unitCost: wiredAfterReload?.unitCost }));
@@ -2525,7 +2539,7 @@ async function testFlow() {
   await screenshot('30-armor-mods.png');
 
   await click('#mainNav [data-nav="matrix"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Матрица нетраннера'", 'matrix view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Кибердека'", 'matrix view');
   const deckCatalog = await evaluate(`(() => {
     const decks = SR_DATA.cyberdecks || [];
     return { panel: Boolean(document.getElementById('cyberdeckPanel')), count: decks.length, descriptions: decks.filter(deck => (deck.summary || '').length > 30).length, cards: document.querySelectorAll('.cyberdeck-catalog-card').length, hasChars: [...new Set(decks.flatMap(deck => [deck.attack, deck.sleaze, deck.dataProcessing, deck.firewall, deck.programs]))].every(value => typeof value === 'number'), matrixGear: Boolean(document.getElementById('matrixGearPanel')), matrixGearSummary: [...document.querySelectorAll('#mainContent .summary-box')].some(item => item.querySelector('.micro')?.textContent.trim() === 'Снаряжение нетраннера') };
@@ -3070,6 +3084,18 @@ async function testFlow() {
   })()`);
   check('На телефоне «Кубики» доступны в верхней панели одним нажатием', mobileTools.diceVisible && mobileTools.diceLabel === 'Бросить кубики' && mobileTools.topbarOff.length === 0, JSON.stringify(mobileTools));
   check('Индикатор сохранения виден на телефоне и размечен как live-регион', mobileTools.saveVisible && mobileTools.saveRole === 'status', JSON.stringify(mobileTools));
+  const mobileSheetMenu = await evaluate(`(() => { const toggle = document.querySelector('.sheet-menu-toggle'); const importButton = document.querySelector('.topbar-actions > [data-action="open-import"]'); const exportButton = document.querySelector('.topbar-actions > [data-action="export"]'); const saveText = document.getElementById('saveText'); const menu = document.getElementById('sheetMenu'); const tr = toggle?.getBoundingClientRect(); const sr = saveText?.getBoundingClientRect(); return { toggleVisible: Boolean(toggle && getComputedStyle(toggle).display !== 'none' && tr.width > 0 && tr.height > 0), toggleLabel: toggle?.textContent.replace(/\\s+/g, ' ').trim() || '', toggleExpanded: toggle?.getAttribute('aria-expanded') || '', menuHidden: menu?.hidden ?? null, importHidden: importButton ? getComputedStyle(importButton).display === 'none' : false, exportHidden: exportButton ? getComputedStyle(exportButton).display === 'none' : false, saveText: saveText?.textContent.trim() || '', saveTextVisible: Boolean(saveText && getComputedStyle(saveText).display !== 'none' && sr.width > 0), topbarOff: [...document.querySelectorAll('.topbar-actions > *')].filter(element => { const rect = element.getBoundingClientRect(); return getComputedStyle(element).display !== 'none' && (rect.right > window.innerWidth + 0.5 || rect.left < 0); }).map(element => element.className || element.id) }; })()`);
+  check('На телефоне импорт, экспорт и печать собраны в меню «Лист», а статус сохранения читается текстом', mobileSheetMenu.toggleVisible && mobileSheetMenu.toggleLabel === 'Лист' && mobileSheetMenu.toggleExpanded === 'false' && mobileSheetMenu.menuHidden === true && mobileSheetMenu.importHidden && mobileSheetMenu.exportHidden && mobileSheetMenu.saveText === 'Сохранено' && mobileSheetMenu.saveTextVisible && mobileSheetMenu.topbarOff.length === 0 && mobileTools.topbarOff.length === 0, JSON.stringify(mobileSheetMenu));
+  await click('.sheet-menu-toggle');
+  await sleep(100);
+  const mobileSheetMenuOpen = await evaluate(`(() => { const menu = document.getElementById('sheetMenu'); const items = [...(menu?.querySelectorAll('.sheet-menu-item') || [])]; return { hidden: menu?.hidden ?? null, expanded: document.querySelector('.sheet-menu-toggle')?.getAttribute('aria-expanded') || '', items: items.map(item => item.textContent.replace(/\\s+/g, ' ').trim()), visibleItems: items.filter(item => item.getBoundingClientRect().height > 0).length, focusedItem: document.activeElement?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  check('Меню «Лист» раскрывается по нажатию и показывает текстовые пункты «Импорт листа», «Экспорт листа», «Печать»', mobileSheetMenuOpen.hidden === false && mobileSheetMenuOpen.expanded === 'true' && JSON.stringify(mobileSheetMenuOpen.items) === JSON.stringify(['Импорт листа', 'Экспорт листа', 'Печать']) && mobileSheetMenuOpen.visibleItems === 3 && mobileSheetMenuOpen.focusedItem === 'Импорт листа', JSON.stringify(mobileSheetMenuOpen));
+  await click('#sheetMenu [data-action="export"]');
+  await waitFor("!!document.getElementById('exportDialogTitle')", 'mobile export dialog from sheet menu');
+  const mobileExportFromMenu = await evaluate("({ title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', menuHidden: document.getElementById('sheetMenu')?.hidden ?? null, filename: document.getElementById('exportFileName')?.value || '' })");
+  check('Пункт «Экспорт листа» из мобильного меню открывает выбор имени файла и закрывает меню', mobileExportFromMenu.title === 'Экспорт листа' && mobileExportFromMenu.menuHidden === true && mobileExportFromMenu.filename.endsWith('.json'), JSON.stringify(mobileExportFromMenu));
+  await click('[data-action="export-cancel"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'mobile export dialog closed');
   const mobileTheme = await evaluate(`(() => {
     const toggle = document.getElementById('themeToggle');
     const rect = toggle?.getBoundingClientRect();
@@ -3129,19 +3155,19 @@ async function testFlow() {
   check('Таблица навыков на телефоне не ломает страницу', mobileSkillsOverflow <= 1, `переполнение ${mobileSkillsOverflow}px`);
   await screenshot('10-mobile-skills.png');
   await evaluate("document.querySelector('#mainNav [data-nav=\"notes\"]').click()");
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Заметки и контакты'", 'mobile contacts');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты и заметки'", 'mobile contacts');
   await evaluate("document.querySelector('[data-action=\"add-contact\"]').click()");
   await sleep(200);
   const mobileContacts = await evaluate(`({ overflow: document.documentElement.scrollWidth - window.innerWidth, rows: document.querySelectorAll('.contact-row').length })`);
   check('Добавленный контакт не ломает мобильную вёрстку', mobileContacts.rows === 3 && mobileContacts.overflow <= 1, JSON.stringify(mobileContacts));
   await screenshot('21-mobile-contacts.png');
   await evaluate("document.querySelector('#mainNav [data-nav=\"library\"]').click()");
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Библиотека'", 'mobile library');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Каталог'", 'mobile library');
   const mobileLibraryOverflow = await evaluate("document.documentElement.scrollWidth - window.innerWidth");
-  check('Библиотека на телефоне не ломает страницу', mobileLibraryOverflow <= 1, `переполнение ${mobileLibraryOverflow}px`);
+  check('Каталог на телефоне не ломает страницу', mobileLibraryOverflow <= 1, `переполнение ${mobileLibraryOverflow}px`);
   await screenshot('11-mobile-library.png');
   await evaluate("document.querySelector('#mainNav [data-nav=\"gmscreen\"]').click()");
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера'", 'mobile GM screen');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма ведущего'", 'mobile GM screen');
   const mobileGmScreen = await evaluate(`(() => {
     const grid = document.querySelector('.gm-screen-grid');
     const cards = [...document.querySelectorAll('#gmScreenResults .gm-card')];
@@ -3591,7 +3617,7 @@ async function testFlow() {
 
   // --- Cyberware capacity add-ons: cybereyes catalog picker and vehicle custom modifications ---
   await click('#mainNav [data-nav="augments"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments for capacity add-ons');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments for capacity add-ons');
   await click('#mainContent .view-head [data-action="open-picker"]');
   await waitFor("!!document.getElementById('pickerSearch')", 'cybereyes picker');
   await setValue('#pickerSearch', 'базовая система киберглаз');
@@ -3637,7 +3663,7 @@ async function testFlow() {
     return true;
   })()`);
   await send('Page.reload');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Транспорт'", 'vehicles for capacity add-ons');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Транспорт и дроны'", 'vehicles for capacity add-ons');
   await sleep(200);
   const vehicleBefore = await evaluate(`(() => { const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость'); const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent === 'Cocotaxi HT'); return { total: Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10), capacity: card?.querySelector('.inventory-capacity-pill')?.textContent.replace(/\\s+/g, ' ').trim() || '', form: Boolean(card?.querySelector('[data-addon-name]')), title: card?.querySelector('.item-title')?.textContent || '' }; })()`);
   const vehicleAdd = await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent === 'Cocotaxi HT'); const p = card?.querySelector('.capacity-addons'); const name = p?.querySelector('[data-addon-name]'); const cap = p?.querySelector('[data-addon-capacity]'); const cost = p?.querySelector('[data-addon-cost]'); if (!name || !cap || !cost) return false; name.value = 'Аэродинамический обвес'; cap.value = '2'; cost.value = '1200'; p.querySelector('[data-action="add-custom-capacity-addon"]')?.click(); return true; })()`);
