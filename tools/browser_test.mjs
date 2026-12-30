@@ -178,15 +178,15 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.33, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.33', JSON.stringify({ version: initial.version }));
-  check('Все 17 разделов навигации на месте', initial.nav === 17, `получено ${initial.nav}`);
+  check('В подвале боковой панели показана актуальная версия приложения 1.34, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.34', JSON.stringify({ version: initial.version }));
+  check('Все 19 разделов навигации на месте', initial.nav === 19, `получено ${initial.nav}`);
   check('В хабе «Игра» первыми идут «Стол», «Журнал» и «Создание»', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Стол|Журнал|Создание');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 481 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
   check('Все метатипы, метаварианты, метаразумные и оборотни загружены', initial.data.metatypes === 36, `получено ${initial.data.metatypes}`);
   const navLabels = await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].map(item => item.textContent.trim())");
-  check('Добавлены вкладки «Знания», «Кибердека» и «Ширма ведущего»', navLabels.includes('Знания') && navLabels.includes('Кибердека') && navLabels.includes('Ширма ведущего'), JSON.stringify(navLabels));
+  check('Добавлены вкладки «Знания», «Кибердека», «Действия», «Правила» и «Ширма ведущего»', navLabels.includes('Знания') && navLabels.includes('Кибердека') && navLabels.includes('Действия') && navLabels.includes('Правила') && navLabels.includes('Ширма ведущего'), JSON.stringify(navLabels));
   const navHubs = await evaluate(`(() => { const groups = []; let current = null; for (const node of document.querySelectorAll('#mainNav > *')) { if (node.classList.contains('nav-label')) { current = { label: node.textContent.trim(), items: [] }; groups.push(current); } else if (node.classList.contains('nav-item') && current) current.items.push(node.dataset.nav || ''); } return groups; })()`);
-  check('Навигация собрана в четыре хаба: «Игра», «Лист», «Имущество», «Справочник»; «Журнал» и «Контакты» выделены отдельно', JSON.stringify(navHubs) === JSON.stringify([{ label: 'Игра', items: ['overview', 'journal', 'creation'] }, { label: 'Лист', items: ['character', 'skills', 'knowledge', 'qualities', 'magic', 'contacts', 'notes', 'lifestyle'] }, { label: 'Имущество', items: ['gear', 'matrix', 'augments', 'vehicles'] }, { label: 'Справочник', items: ['library', 'gmscreen'] }]), JSON.stringify(navHubs));
+  check('Навигация собрана в четыре хаба: «Игра», «Лист», «Имущество», «Справочник»; новые справочники стоят между каталогом и ширмой', JSON.stringify(navHubs) === JSON.stringify([{ label: 'Игра', items: ['overview', 'journal', 'creation'] }, { label: 'Лист', items: ['character', 'skills', 'knowledge', 'qualities', 'magic', 'contacts', 'notes', 'lifestyle'] }, { label: 'Имущество', items: ['gear', 'matrix', 'augments', 'vehicles'] }, { label: 'Справочник', items: ['library', 'actions', 'rules', 'gmscreen'] }]), JSON.stringify(navHubs));
   const themeDefault = await evaluate(`(() => {
     const toggle = document.getElementById('themeToggle');
     const options = [...document.querySelectorAll('.theme-option')];
@@ -326,6 +326,216 @@ async function testFlow() {
   await sleep(100);
   await click('#mainNav [data-nav="overview"]');
   await waitFor("!!document.querySelector('.hero h1')", 'overview after GM screen');
+
+  // --- Reference tabs: actions and general rules, built from the rulebooks ---
+  await click('#mainNav [data-nav="actions"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && !!document.getElementById('actionsSearch')", 'actions reference view');
+  const refActionsInitial = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    const tabs = [...document.querySelectorAll('.ref-filter-tab')];
+    const types = [...document.querySelectorAll('.ref-type-tab')];
+    return {
+      activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '',
+      group: [...document.querySelectorAll('#mainNav .nav-label')].some(node => node.textContent.trim() === 'Справочник'),
+      title: document.querySelector('.view-title')?.textContent.trim() || '',
+      categoryIds: tabs.map(tab => tab.dataset.tab),
+      typeIds: types.map(tab => tab.dataset.type),
+      cards: cards.length, total: window.SR5_REFERENCE.actions.length,
+      open: cards.filter(card => card.open).length,
+      all: tabs.find(tab => tab.dataset.tab === 'all')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      searchVisible: Boolean(document.getElementById('actionsSearch')),
+      sources: cards.filter(card => card.querySelector('.ref-card-source')?.textContent.trim()).length,
+    };
+  })()`);
+  check('Вкладка «Действия» открывается из справочника, показывает все действия и фильтры категорий и типов', refActionsInitial.activeTab === 'actions' && refActionsInitial.group && refActionsInitial.title === 'Действия' && refActionsInitial.categoryIds.join('|') === 'all|combat|techniques|ranged|melee|decking|magic|rigging|social|world' && refActionsInitial.typeIds.join('|') === 'all|free|simple|complex|interrupt|varies|special' && refActionsInitial.total >= 50 && refActionsInitial.cards === Math.min(24, refActionsInitial.total) && refActionsInitial.open === refActionsInitial.cards && refActionsInitial.all === `Все ${refActionsInitial.total}` && refActionsInitial.searchVisible && refActionsInitial.sources === refActionsInitial.cards, JSON.stringify(refActionsInitial));
+  await screenshot('108-actions-reference.png');
+  await click('[data-action="ref-actions-more"]');
+  const refActionsMore = await evaluate("({ cards: document.querySelectorAll('[data-ref-action]').length, visible: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions.visible })");
+  check('Справочник действий догружает следующую порцию карточек кнопкой «Показать ещё»', refActionsMore.cards > refActionsInitial.cards && refActionsMore.visible === 48, JSON.stringify(refActionsMore));
+  await click('.ref-filter-tab[data-tab="techniques"]');
+  await sleep(100);
+  const refTechniques = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    return {
+      active: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
+      activeType: document.querySelector('.ref-type-tab.is-active')?.dataset.type || '',
+      count: cards.length,
+      allTechniques: cards.every(card => (window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction)?.categories || []).includes('techniques')),
+    };
+  })()`);
+  check('Фильтр «Приёмы» оставляет только приёмы, сохраняя фильтр типов', refTechniques.active === 'techniques' && refTechniques.activeType === 'all' && refTechniques.count > 0 && refTechniques.allTechniques, JSON.stringify(refTechniques));
+  await setValue('#actionsSearch', 'голов');
+  await waitFor("[...document.querySelectorAll('#actionsResults .ref-card-title')].some(node => node.textContent.trim() === 'Точечная атака')", 'called shot action card');
+  const refCalledShot = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('[data-ref-action]')].find(node => node.querySelector('.ref-card-title')?.textContent.trim() === 'Точечная атака');
+    const text = (card?.textContent || '').replace(/\\s+/g, ' ').trim();
+    return {
+      title: card?.querySelector('.ref-card-title')?.textContent.trim() || '',
+      badge: card?.querySelector('.ref-type-badge')?.textContent.trim() || '',
+      source: card?.querySelector('.ref-card-source')?.textContent.trim() || '',
+      text,
+      open: Boolean(card?.open),
+      storedQuery: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions.query,
+    };
+  })()`);
+  check('Поиск «голов» находит точечную атаку: свободное действие, штраф −4 и попадание в голову/жизненно важные органы', refCalledShot.title === 'Точечная атака' && refCalledShot.badge === 'Свободное' && refCalledShot.source.startsWith('ОКП') && refCalledShot.open && refCalledShot.storedQuery === 'голов' && /−4|-4/.test(refCalledShot.text) && /голов/i.test(refCalledShot.text) && /жизненно важн/i.test(refCalledShot.text), JSON.stringify(refCalledShot));
+  await screenshot('109-actions-called-shot.png');
+  await setValue('#actionsSearch', '');
+  await click('.ref-filter-tab[data-tab="all"]');
+  await click('.ref-filter-tab[data-tab="decking"]');
+  await sleep(100);
+  await click('.ref-type-tab[data-type="complex"]');
+  await sleep(100);
+  await setValue('#actionsSearch', 'Брутфорс');
+  await waitFor("[...document.querySelectorAll('#actionsResults .ref-card-title')].some(node => node.textContent.trim() === 'Брутфорс')", 'decking action search');
+  const refDeckingAction = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('[data-ref-action]')].find(node => node.querySelector('.ref-card-title')?.textContent.trim() === 'Брутфорс');
+    return {
+      activeCategory: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
+      activeType: document.querySelector('.ref-type-tab.is-active')?.dataset.type || '',
+      cards: document.querySelectorAll('[data-ref-action]').length,
+      title: card?.querySelector('.ref-card-title')?.textContent.trim() || '',
+      badge: card?.querySelector('.ref-type-badge')?.textContent.trim() || '',
+      text: (card?.textContent || '').replace(/\\s+/g, ' ').trim(),
+    };
+  })()`);
+  check('Фильтры «Декинг» и «Сложные» находят «Брутфорс» из матричных действий', refDeckingAction.activeCategory === 'decking' && refDeckingAction.activeType === 'complex' && refDeckingAction.title === 'Брутфорс' && refDeckingAction.badge === 'Сложное' && /Кибербой/i.test(refDeckingAction.text), JSON.stringify(refDeckingAction));
+  await screenshot('110-actions-decking.png');
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && !!document.getElementById('actionsSearch')", 'actions reference after reload');
+  const refActionsPersisted = await evaluate(`(() => ({
+    query: document.getElementById('actionsSearch')?.value || '',
+    activeCategory: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
+    activeType: document.querySelector('.ref-type-tab.is-active')?.dataset.type || '',
+    cards: document.querySelectorAll('[data-ref-action]').length,
+    titles: [...document.querySelectorAll('#actionsResults .ref-card-title')].map(node => node.textContent.trim()),
+    stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions,
+  }))()`);
+  check('Поиск, категория и тип действия сохраняются после перезагрузки', refActionsPersisted.query === 'Брутфорс' && refActionsPersisted.activeCategory === 'decking' && refActionsPersisted.activeType === 'complex' && refActionsPersisted.cards > 0 && refActionsPersisted.titles.includes('Брутфорс') && refActionsPersisted.stored.query === 'Брутфорс', JSON.stringify(refActionsPersisted));
+  await setValue('#actionsSearch', '');
+  await click('.ref-filter-tab[data-tab="all"]');
+  await click('.ref-type-tab[data-type="all"]');
+  await sleep(100);
+
+  await click('#mainNav [data-nav="rules"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Правила' && !!document.getElementById('rulesSearch')", 'rules reference view');
+  const refRulesInitial = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-rule]')];
+    return {
+      activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '',
+      group: [...document.querySelectorAll('#mainNav .nav-label')].some(node => node.textContent.trim() === 'Справочник'),
+      categoryIds: [...document.querySelectorAll('.ref-filter-tab')].map(tab => tab.dataset.tab),
+      cards: cards.length, total: window.SR5_REFERENCE.rules.length,
+      open: cards.filter(card => card.open).length,
+      sources: cards.filter(card => card.querySelector('.ref-card-source')?.textContent.trim()).length,
+    };
+  })()`);
+  check('Вкладка «Правила» показывает общие правила отдельными карточками с категориями и источниками', refRulesInitial.activeTab === 'rules' && refRulesInitial.group && refRulesInitial.categoryIds.join('|') === 'all|combat|health|gear|decking|magic|rigging|social|world|creation|special' && refRulesInitial.total >= 30 && refRulesInitial.cards === Math.min(12, refRulesInitial.total) && refRulesInitial.open === refRulesInitial.cards && refRulesInitial.sources === refRulesInitial.cards, JSON.stringify(refRulesInitial));
+  await screenshot('111-rules-reference.png');
+  await setValue('#rulesSearch', 'обуза');
+  await waitFor("[...document.querySelectorAll('#rulesResults .ref-card-title')].some(node => node.textContent.trim() === 'Броня и обуза')", 'armor encumbrance rule');
+  const refArmorRule = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('[data-ref-rule]')].find(node => node.querySelector('.ref-card-title')?.textContent.trim() === 'Броня и обуза');
+    const text = (card?.textContent || '').replace(/\\s+/g, ' ').trim();
+    return {
+      title: card?.querySelector('.ref-card-title')?.textContent.trim() || '',
+      source: card?.querySelector('.ref-card-source')?.textContent.trim() || '',
+      text,
+      open: Boolean(card?.open),
+      storedQuery: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.rules.query,
+    };
+  })()`);
+  check('Поиск «обуза» находит «Броню и обузу»: несколько комплектов, Сила, штрафы Ловкости и Реакции и режимы приложения', refArmorRule.title === 'Броня и обуза' && refArmorRule.source.startsWith('ОКП') && refArmorRule.open && refArmorRule.storedQuery === 'обуза' && /Сил/i.test(refArmorRule.text) && /Ловкости/i.test(refArmorRule.text) && /Реакции/i.test(refArmorRule.text) && /RAW/i.test(refArmorRule.text), JSON.stringify(refArmorRule));
+  await screenshot('112-rules-armor-encumbrance.png');
+  await click('.ref-filter-tab[data-tab="gear"]');
+  await sleep(100);
+  await setValue('#rulesSearch', '');
+  await click('.ref-filter-tab[data-tab="decking"]');
+  await sleep(100);
+  await setValue('#rulesSearch', 'метки');
+  await waitFor("[...document.querySelectorAll('#rulesResults .ref-card-title')].some(node => /метк/i.test(node.textContent))", 'decking marks rule');
+  const refDeckingRules = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-rule]')];
+    return {
+      active: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
+      count: cards.length,
+      titles: cards.map(card => card.querySelector('.ref-card-title')?.textContent.trim() || ''),
+      allDecking: cards.every(card => (window.SR5_REFERENCE.rules.find(item => item.id === card.dataset.refRule)?.categories || []).includes('decking')),
+      text: (document.getElementById('rulesResults')?.textContent || '').replace(/\\s+/g, ' ').trim(),
+    };
+  })()`);
+  check('В «Правилах» есть отдельная категория «Декинг»: метки и связанные матричные правила находятся поиском', refDeckingRules.active === 'decking' && refDeckingRules.count > 0 && refDeckingRules.allDecking && /метк/i.test(refDeckingRules.text), JSON.stringify(refDeckingRules));
+  await screenshot('113-rules-decking.png');
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Правила' && !!document.getElementById('rulesSearch')", 'rules reference after reload');
+  const refRulesPersisted = await evaluate(`(() => ({
+    query: document.getElementById('rulesSearch')?.value || '',
+    active: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
+    cards: document.querySelectorAll('[data-ref-rule]').length,
+    text: (document.getElementById('rulesResults')?.textContent || '').replace(/\\s+/g, ' ').trim(),
+    stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.rules,
+  }))()`);
+  check('Поиск и категория правил сохраняются после перезагрузки', refRulesPersisted.query === 'метки' && refRulesPersisted.active === 'decking' && refRulesPersisted.cards > 0 && /метк/i.test(refRulesPersisted.text) && refRulesPersisted.stored.query === 'метки', JSON.stringify(refRulesPersisted));
+  await setValue('#rulesSearch', '');
+  await click('.ref-filter-tab[data-tab="all"]');
+  await sleep(100);
+
+  await click('#mainNav [data-nav="matrix"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Кибердека' && !!document.querySelector('.matrix-reference-panel')", 'matrix reference links');
+  const matrixReferenceLinks = await evaluate(`(() => ({
+    heading: document.querySelector('.matrix-reference-copy h2')?.textContent.trim() || '',
+    actions: [...document.querySelectorAll('.matrix-reference-actions [data-action]')].map(node => node.dataset.action),
+    labels: [...document.querySelectorAll('.matrix-reference-actions [data-action]')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()),
+  }))()`);
+  check('Во вкладке «Кибердека» появились ссылки на матричные действия и правила декинга', matrixReferenceLinks.heading === 'Правила декинга' && matrixReferenceLinks.actions.join('|') === 'open-decking-actions|open-decking-rules' && matrixReferenceLinks.labels.some(label => label.includes('Матричные действия')) && matrixReferenceLinks.labels.some(label => label.includes('Правила декинга')), JSON.stringify(matrixReferenceLinks));
+  await click('[data-action="open-decking-actions"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && document.querySelector('.ref-filter-tab.is-active')?.dataset.tab === 'decking'", 'decking actions from cyberdeck');
+  const crossLinkActions = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    return { count: cards.length, allDecking: cards.every(card => (window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction)?.categories || []).includes('decking')), title: cards[0]?.querySelector('.ref-card-title')?.textContent.trim() || '' };
+  })()`);
+  check('Переход «Матричные действия» из «Кибердеки» открывает вкладку действий с фильтром «Декинг»', crossLinkActions.count > 0 && crossLinkActions.allDecking && crossLinkActions.title.length > 0, JSON.stringify(crossLinkActions));
+  await click('#mainNav [data-nav="matrix"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Кибердека' && !!document.querySelector('.matrix-reference-panel')", 'matrix reference links again');
+  await click('[data-action="open-decking-rules"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Правила' && document.querySelector('.ref-filter-tab.is-active')?.dataset.tab === 'decking'", 'decking rules from cyberdeck');
+  const crossLinkRules = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-rule]')];
+    return { count: cards.length, allDecking: cards.every(card => (window.SR5_REFERENCE.rules.find(item => item.id === card.dataset.refRule)?.categories || []).includes('decking')), title: cards[0]?.querySelector('.ref-card-title')?.textContent.trim() || '' };
+  })()`);
+  check('Переход «Правила декинга» из «Кибердеки» открывает вкладку правил с фильтром «Декинг»', crossLinkRules.count > 0 && crossLinkRules.allDecking && crossLinkRules.title.length > 0, JSON.stringify(crossLinkRules));
+
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))");
+  await waitFor("!!document.getElementById('searchInput')", 'global search opened for reference rule');
+  await setValue('#searchInput', 'Броня и обуза', 'input');
+  await waitFor("[...document.querySelectorAll('#searchResults .search-result')].some(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Броня и обуза' && node.querySelector('.badge')?.textContent.trim() === 'Правило')", 'reference rule in global search');
+  const globalRuleResult = await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Броня и обуза' && node.querySelector('.badge')?.textContent.trim() === 'Правило'); return { badge: row?.querySelector('.badge')?.textContent.trim() || '', meta: row?.querySelector('.search-result-meta')?.textContent.trim() || '', snippet: row?.querySelector('.search-result-snippet')?.textContent.trim() || '' }; })()`);
+  check('Глобальный поиск показывает общие правила отдельным результатом с источником и описанием', globalRuleResult.badge === 'Правило' && globalRuleResult.meta.startsWith('Правила · ОКП') && globalRuleResult.snippet.length > 20, JSON.stringify(globalRuleResult));
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Броня и обуза' && node.querySelector('.badge')?.textContent.trim() === 'Правило'); row?.click(); return Boolean(row); })()`);
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Правила' && !document.getElementById('searchInput')", 'global search opens reference rule');
+  const globalRuleOpened = await evaluate("({ query: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.rules.query, cards: [...document.querySelectorAll('#rulesResults .ref-card-title')].map(node => node.textContent.trim()) })");
+  check('Выбор общего правила из глобального поиска открывает вкладку «Правила» с его карточкой', globalRuleOpened.query === 'Броня и обуза' && globalRuleOpened.cards.includes('Броня и обуза'), JSON.stringify(globalRuleOpened));
+  await setValue('#rulesSearch', '');
+  await click('.ref-filter-tab[data-tab="all"]');
+  await sleep(80);
+
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))");
+  await waitFor("!!document.getElementById('searchInput')", 'global search opened for reference action');
+  await setValue('#searchInput', 'Точечная атака', 'input');
+  await waitFor("[...document.querySelectorAll('#searchResults .search-result')].some(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Точечная атака' && node.querySelector('.badge')?.textContent.trim() === 'Действие')", 'reference action in global search');
+  const globalActionResult = await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Точечная атака' && node.querySelector('.badge')?.textContent.trim() === 'Действие'); return { badge: row?.querySelector('.badge')?.textContent.trim() || '', meta: row?.querySelector('.search-result-meta')?.textContent.trim() || '', snippet: row?.querySelector('.search-result-snippet')?.textContent.trim() || '' }; })()`);
+  check('Глобальный поиск показывает действия отдельным результатом с источником и описанием', globalActionResult.badge === 'Действие' && globalActionResult.meta.startsWith('Действия · ОКП') && globalActionResult.snippet.length > 20, JSON.stringify(globalActionResult));
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Точечная атака' && node.querySelector('.badge')?.textContent.trim() === 'Действие'); row?.click(); return Boolean(row); })()`);
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && !document.getElementById('searchInput')", 'global search opens reference action');
+  const globalActionOpened = await evaluate("({ query: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions.query, cards: [...document.querySelectorAll('#actionsResults .ref-card-title')].map(node => node.textContent.trim()) })");
+  check('Выбор действия из глобального поиска открывает вкладку «Действия» с его карточкой', globalActionOpened.query === 'Точечная атака' && globalActionOpened.cards.includes('Точечная атака'), JSON.stringify(globalActionOpened));
+  await setValue('#actionsSearch', '');
+  await click('.ref-filter-tab[data-tab="all"]');
+  await click('.ref-type-tab[data-type="all"]');
+  await sleep(100);
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview after reference views');
+
   const catalogIntegrity = await evaluate(`(() => {
     const lists = ['weapons','armor','augments','vehicles','spells','powers','qualities','weaponMods','armorMods','gearMisc','cyberdecks','lifestyles','lifestyleUpgrades','metatypes','skills','skillGroups'];
     const ids = lists.flatMap(name => (SR_DATA[name] || []).map(item => item.id));
@@ -1281,7 +1491,7 @@ async function testFlow() {
       navItems: document.querySelectorAll('#mainNav .nav-item').length,
     };
   })()`);
-  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню, и позволяет экспортировать текущий лист прямо из окна', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.exportButton === 'Экспортировать текущий' && creationMethods.navItems === 17, JSON.stringify(creationMethods));
+  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню, и позволяет экспортировать текущий лист прямо из окна', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.exportButton === 'Экспортировать текущий' && creationMethods.navItems === 19, JSON.stringify(creationMethods));
   await click('[data-action="export-from-new-sheet"]');
   await waitFor("!!document.getElementById('exportDialogTitle')", 'export filename dialog from new-sheet modal');
   const exportFromNewSheet = await evaluate(`(() => ({ title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', name: document.getElementById('exportFileName')?.value || '', buttons: [...document.querySelectorAll('#modalRoot .modal-footer button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()) }))()`);
@@ -3843,6 +4053,42 @@ async function testFlow() {
   })()`);
   check('На телефоне ширма мастера складывается в одну колонку, не ломает страницу и даёт таблицам собственный горизонтальный скролл', mobileGmScreen.overflow <= 1 && mobileGmScreen.gridColumns === 1 && mobileGmScreen.cards === 22 && mobileGmScreen.width > 270 && mobileGmScreen.width < mobileGmScreen.viewport && mobileGmScreen.cardOpen && mobileGmScreen.title === 'Пороги проверок успеха' && mobileGmScreen.searchVisible && mobileGmScreen.stripColumns === 2 && mobileGmScreen.tableScrolls, JSON.stringify(mobileGmScreen));
   await screenshot('93-mobile-gm-screen.png');
+  await evaluate("document.querySelector('#mainNav [data-nav=\"actions\"]').click()");
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && !!document.getElementById('actionsSearch')", 'mobile actions reference');
+  const mobileActions = await evaluate(`(() => {
+    const grid = document.querySelector('.ref-grid-actions');
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    const first = cards[0];
+    const search = document.getElementById('actionsSearch');
+    const filter = document.querySelector('.ref-filter-tab');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      gridColumns: (getComputedStyle(grid)?.gridTemplateColumns || '').split(' ').filter(Boolean).length,
+      cards: cards.length, width: Math.round(first?.getBoundingClientRect().width || 0), viewport: window.innerWidth,
+      cardOpen: Boolean(first?.open), title: first?.querySelector('.ref-card-title')?.textContent.trim() || '',
+      searchVisible: Boolean(search) && search.getBoundingClientRect().width > 200,
+      filtersVisible: Boolean(filter) && filter.getBoundingClientRect().height > 20,
+    };
+  })()`);
+  check('На телефоне «Действия» складываются в одну колонку, поиск и фильтры видны, страница не переполняется', mobileActions.overflow <= 1 && mobileActions.gridColumns === 1 && mobileActions.cards > 0 && mobileActions.width > 250 && mobileActions.width < mobileActions.viewport && mobileActions.cardOpen && mobileActions.searchVisible && mobileActions.filtersVisible, JSON.stringify(mobileActions));
+  await screenshot('114-mobile-actions.png');
+  await evaluate("document.querySelector('#mainNav [data-nav=\"rules\"]').click()");
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Правила' && !!document.getElementById('rulesSearch')", 'mobile rules reference');
+  const mobileRules = await evaluate(`(() => {
+    const grid = document.querySelector('.ref-grid-rules');
+    const cards = [...document.querySelectorAll('[data-ref-rule]')];
+    const first = cards[0];
+    const search = document.getElementById('rulesSearch');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      gridColumns: (getComputedStyle(grid)?.gridTemplateColumns || '').split(' ').filter(Boolean).length,
+      cards: cards.length, width: Math.round(first?.getBoundingClientRect().width || 0), viewport: window.innerWidth,
+      cardOpen: Boolean(first?.open), title: first?.querySelector('.ref-card-title')?.textContent.trim() || '',
+      searchVisible: Boolean(search) && search.getBoundingClientRect().width > 200,
+    };
+  })()`);
+  check('На телефоне «Правила» читаются в одну колонку, поиск виден, страница не переполняется', mobileRules.overflow <= 1 && mobileRules.gridColumns === 1 && mobileRules.cards > 0 && mobileRules.width > 250 && mobileRules.width < mobileRules.viewport && mobileRules.cardOpen && mobileRules.searchVisible, JSON.stringify(mobileRules));
+  await screenshot('115-mobile-rules.png');
   await evaluate("document.querySelector('#mainNav [data-nav=\"overview\"]').click()");
   await waitFor("!!document.querySelector('.hero h1')", 'mobile overview return');
   await evaluate("document.getElementById('menuToggle').click()");
@@ -4420,18 +4666,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.33';
+    window.__updaterMockRelease.tag_name = 'v1.34';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.33 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.33' && updaterCurrent.currentVersion === '1.33' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.33'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.34 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.34' && updaterCurrent.currentVersion === '1.34' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.34'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.33' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.34' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');

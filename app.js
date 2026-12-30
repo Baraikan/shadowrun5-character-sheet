@@ -3,13 +3,19 @@
   'use strict';
 
   const DATA = window.SR_DATA;
+  const REFERENCE = window.SR5_REFERENCE || {
+    actions: [], rules: [],
+    actionCategories: [{ id: 'all', label: 'Все' }],
+    actionTypes: [{ id: 'all', label: 'Все типы', badge: 'Все' }],
+    ruleCategories: [{ id: 'all', label: 'Все' }],
+  };
   const main = document.getElementById('mainContent');
   if (!DATA) {
     main.innerHTML = '<div class="view"><div class="panel panel-inner">Не найден файл каталога <code>data/catalog.js</code>. Откройте index.html рядом с папкой data.</div></div>';
     return;
   }
 
-  const APP_VERSION = '1.33';
+  const APP_VERSION = '1.34';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
@@ -1567,6 +1573,8 @@
       label: 'Справочник',
       items: [
         { id: 'library', label: 'Каталог', icon: 'library' },
+        { id: 'actions', label: 'Действия', icon: 'actions' },
+        { id: 'rules', label: 'Правила', icon: 'rules' },
         { id: 'gmscreen', label: 'Ширма ведущего', icon: 'gmscreen' },
       ],
     },
@@ -1593,6 +1601,8 @@
     inventory: '<path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/>',
     notes: '<path d="M5 3h11l3 3v15H5zM15 3v4h4M8 11h8M8 15h8M8 7h3"/>',
     library: '<path d="M4 5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-2zM11 3h3v18h-3zM16 4l4 1-3 16-4-1z"/>',
+    actions: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    rules: '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 11h7M9 15h7"/>',
     knowledge: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M12 15v1"/>',
     matrix: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3M8 20h8"/>',
     gmscreen: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16M12 9v10M7.5 13h1M15.5 13h1"/>',
@@ -3205,6 +3215,8 @@
       dicePool: 6, diceEdge: false,
       library: { tab: 'all', query: '', book: 'all', group: 'all', visible: 24 },
       gmCategory: 'all', gmQuery: '', overviewBonusesOpen: false, overviewBonusesTouched: false,
+      actions: { category: 'all', type: 'all', query: '', visible: 24 },
+      rules: { category: 'all', query: '', visible: 12 },
     };
   }
 
@@ -3246,6 +3258,19 @@
       state.ui.library = { ...state.ui.library, ...incomingUi.library };
       if (!LIB_TABS.some(tab => tab.id === state.ui.library.tab)) state.ui.library.tab = 'all';
       state.ui.library.visible = Math.max(12, int(state.ui.library.visible, 24));
+    }
+    if (incomingUi.actions && typeof incomingUi.actions === 'object') {
+      state.ui.actions = { ...state.ui.actions, ...incomingUi.actions };
+      if (!REFERENCE.actionCategories.some(category => category.id === state.ui.actions.category)) state.ui.actions.category = 'all';
+      if (!REFERENCE.actionTypes.some(type => type.id === state.ui.actions.type)) state.ui.actions.type = 'all';
+      if (typeof state.ui.actions.query !== 'string') state.ui.actions.query = '';
+      state.ui.actions.visible = Math.max(12, int(state.ui.actions.visible, 24));
+    }
+    if (incomingUi.rules && typeof incomingUi.rules === 'object') {
+      state.ui.rules = { ...state.ui.rules, ...incomingUi.rules };
+      if (!REFERENCE.ruleCategories.some(category => category.id === state.ui.rules.category)) state.ui.rules.category = 'all';
+      if (typeof state.ui.rules.query !== 'string') state.ui.rules.query = '';
+      state.ui.rules.visible = Math.max(12, int(state.ui.rules.visible, 12));
     }
     return state;
   }
@@ -7347,6 +7372,18 @@
         ${summaryBox('Кибердеки', `${ch.cyberdecks.length} <small>${plural(ch.cyberdecks.length, ['дека', 'деки', 'дек'])}</small>`)}
         ${summaryBox('Стоимость Матрицы', `${fmtMoney(matrixCost)}`)}
       </div>
+      <section class="panel matrix-reference-panel">
+        <div class="panel-body matrix-reference-body">
+          <div class="matrix-reference-copy">
+            <h2>Правила декинга</h2>
+            <p>Матричные действия, метки, шум, программы, кибердеки, техномантия и спрайты — в отдельных справочниках.</p>
+          </div>
+          <div class="matrix-reference-actions">
+            <button class="btn btn-sm" type="button" data-action="open-decking-actions">${icon('actions')} Матричные действия</button>
+            <button class="btn btn-sm" type="button" data-action="open-decking-rules">${icon('rules')} Правила декинга</button>
+          </div>
+        </div>
+      </section>
       ${cyberdeckSectionHtml()}`;
   }
 
@@ -8267,6 +8304,224 @@
             </div>
           </div>
           <div id="gmScreenResults">${gmScreenResultsHtml()}</div>
+        </div>
+      </section>`;
+  }
+
+  // -----------------------------------------------------------------------
+  // Reference views: actions and general rules
+  // -----------------------------------------------------------------------
+
+  function referenceTypeMeta(type) {
+    return (REFERENCE.actionTypes || []).find(item => item.id === type) || { id: type, label: type || 'Действие', badge: type || 'Действие' };
+  }
+
+  function referenceCategoryLabel(categories, id) {
+    const match = (categories || []).find(item => item.id === id);
+    return match ? match.label : id;
+  }
+
+  function referenceActionHaystack(action) {
+    const type = referenceTypeMeta(action.type);
+    const categoryLabels = (action.categories || []).map(id => referenceCategoryLabel(REFERENCE.actionCategories, id)).join(' ');
+    return norm(`${action.title || ''} ${action.source || ''} ${action.summary || ''} ${action.test || ''} ${action.typeNote || ''} ${type.label || ''} ${type.badge || ''} ${categoryLabels} ${(action.tags || []).join(' ')} ${JSON.stringify(action)}`);
+  }
+
+  function referenceRuleHaystack(rule) {
+    const categoryLabels = (rule.categories || []).map(id => referenceCategoryLabel(REFERENCE.ruleCategories, id)).join(' ');
+    return norm(`${rule.title || ''} ${rule.source || ''} ${rule.summary || ''} ${categoryLabels} ${(rule.tags || []).join(' ')} ${JSON.stringify(rule)}`);
+  }
+
+  function referenceCategoryCount(entries, categoryId) {
+    return (entries || []).filter(entry => categoryId === 'all' || (entry.categories || []).includes(categoryId)).length;
+  }
+
+  function referenceSearchRank(entry, query) {
+    const title = norm(entry.title || '');
+    if (title === query) return 0;
+    if (title.startsWith(query)) return 1;
+    if (title.includes(query)) return 2;
+    if ((entry.tags || []).some(tag => norm(tag).includes(query))) return 3;
+    return 4;
+  }
+
+  function referenceActionsFiltered() {
+    const ui = state.ui.actions;
+    const query = norm(ui.query || '');
+    const matched = (REFERENCE.actions || []).map((action, index) => ({ action, index })).filter(({ action }) => {
+      if (ui.category !== 'all' && !(action.categories || []).includes(ui.category)) return false;
+      if (ui.type !== 'all' && action.type !== ui.type) return false;
+      return !query || referenceActionHaystack(action).includes(query);
+    });
+    if (query) matched.sort((left, right) => referenceSearchRank(left.action, query) - referenceSearchRank(right.action, query) || left.index - right.index);
+    return matched.map(item => item.action);
+  }
+
+  function referenceRulesFiltered() {
+    const ui = state.ui.rules;
+    const query = norm(ui.query || '');
+    const matched = (REFERENCE.rules || []).map((rule, index) => ({ rule, index })).filter(({ rule }) => {
+      if (ui.category !== 'all' && !(rule.categories || []).includes(ui.category)) return false;
+      return !query || referenceRuleHaystack(rule).includes(query);
+    });
+    if (query) matched.sort((left, right) => referenceSearchRank(left.rule, query) - referenceSearchRank(right.rule, query) || left.index - right.index);
+    return matched.map(item => item.rule);
+  }
+
+  function referenceActionCardHtml(action) {
+    const type = referenceTypeMeta(action.type);
+    const typeKey = ['free', 'simple', 'complex', 'interrupt', 'varies', 'special'].includes(action.type) ? action.type : 'special';
+    const title = action.title || 'Без названия';
+    const details = Array.isArray(action.details) ? action.details.filter(Boolean) : [];
+    return `<details class="ref-card ref-action-card ref-action-${typeKey}" data-ref-action="${esc(action.id || '')}" data-ref-type="${esc(action.type || '')}" open>
+      <summary class="ref-card-summary">
+        <span class="ref-type-badge ref-type-badge-${typeKey}">${esc(type.badge || type.label || 'Действие')}</span>
+        <span class="ref-card-title">${esc(title)}</span>
+        <span class="ref-card-source">${esc(action.source || '')}</span>
+      </summary>
+      <div class="ref-card-body">
+        ${action.summary ? `<p class="ref-card-lead">${esc(action.summary)}</p>` : ''}
+        ${action.typeNote ? `<p class="ref-type-note">${esc(action.typeNote)}</p>` : ''}
+        ${action.test ? `<div class="ref-test"><span>Проверка</span><strong>${esc(action.test)}</strong></div>` : ''}
+        ${details.length ? `<ul class="ref-details">${details.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+        ${action.appNote ? `<p class="ref-app-note">${esc(action.appNote)}</p>` : ''}
+      </div>
+    </details>`;
+  }
+
+  function referenceRuleSectionHtml(section) {
+    if (!section || typeof section !== 'object') return '';
+    const text = Array.isArray(section.text) ? section.text.join(' ') : String(section.text || '');
+    const items = Array.isArray(section.items) ? section.items.filter(Boolean) : [];
+    return `<section class="ref-rule-section">
+      ${section.heading ? `<h4>${esc(section.heading)}</h4>` : ''}
+      ${text ? `<p>${esc(text)}</p>` : ''}
+      ${items.length ? `<ul>${items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+    </section>`;
+  }
+
+  function referenceRuleCardHtml(rule) {
+    const title = rule.title || 'Без названия';
+    const sections = Array.isArray(rule.sections) ? rule.sections.map(referenceRuleSectionHtml).join('') : '';
+    return `<details class="ref-card ref-rule-card" data-ref-rule="${esc(rule.id || '')}" open>
+      <summary class="ref-card-summary">
+        <span class="ref-card-title">${esc(title)}</span>
+        <span class="ref-card-source">${esc(rule.source || '')}</span>
+      </summary>
+      <div class="ref-card-body">
+        ${rule.summary ? `<p class="ref-card-lead">${esc(rule.summary)}</p>` : ''}
+        ${sections}
+        ${rule.appNote ? `<p class="ref-app-note">${esc(rule.appNote)}</p>` : ''}
+      </div>
+    </details>`;
+  }
+
+  function referenceActionsResultsHtml() {
+    const ui = state.ui.actions;
+    const filtered = referenceActionsFiltered();
+    const visible = filtered.slice(0, Math.max(1, int(ui.visible, 24)));
+    const activeCategory = referenceCategoryLabel(REFERENCE.actionCategories, ui.category);
+    const activeType = referenceTypeMeta(ui.type);
+    const queryLabel = String(ui.query || '').trim();
+    if (!filtered.length) {
+      return `<div class="ref-empty">${emptyState('search', 'Действия не найдены', 'Попробуйте другое слово, смените категорию или тип действия. Например: «точечная атака», «голова», «Брутфорс», «спринт».')}</div>`;
+    }
+    return `<div class="ref-summary" role="status" aria-live="polite">
+        <span class="lib-count">Найдено: <strong>${fmt(filtered.length)}</strong> ${plural(filtered.length, ['действие', 'действия', 'действий'])}</span>
+        <span class="save-note ref-summary-note">${esc(activeCategory)}${ui.type !== 'all' ? ` · ${esc(activeType.label)}` : ''}${queryLabel ? ` · поиск «${esc(queryLabel)}»` : ''} · показано ${visible.length}</span>
+      </div>
+      <div class="ref-grid ref-grid-actions">${visible.map(referenceActionCardHtml).join('')}</div>
+      ${filtered.length > visible.length ? `<div class="lib-more"><button class="btn" type="button" data-action="ref-actions-more">Показать ещё ${Math.min(24, filtered.length - visible.length)}</button></div>` : ''}`;
+  }
+
+  function refreshReferenceActionsResults() {
+    const host = document.getElementById('actionsResults');
+    if (host) host.innerHTML = referenceActionsResultsHtml();
+  }
+
+  function referenceRulesResultsHtml() {
+    const ui = state.ui.rules;
+    const filtered = referenceRulesFiltered();
+    const visible = filtered.slice(0, Math.max(1, int(ui.visible, 12)));
+    const activeCategory = referenceCategoryLabel(REFERENCE.ruleCategories, ui.category);
+    const queryLabel = String(ui.query || '').trim();
+    if (!filtered.length) {
+      return `<div class="ref-empty">${emptyState('search', 'Правила не найдены', 'Попробуйте другое слово или смените категорию. Например: «броня и обуза», «ранение», «лечение», «лимит», «метки».')}</div>`;
+    }
+    return `<div class="ref-summary" role="status" aria-live="polite">
+        <span class="lib-count">Найдено: <strong>${fmt(filtered.length)}</strong> ${plural(filtered.length, ['правило', 'правила', 'правил'])}</span>
+        <span class="save-note ref-summary-note">${esc(activeCategory)}${queryLabel ? ` · поиск «${esc(queryLabel)}»` : ''} · показано ${visible.length}</span>
+      </div>
+      <div class="ref-grid ref-grid-rules">${visible.map(referenceRuleCardHtml).join('')}</div>
+      ${filtered.length > visible.length ? `<div class="lib-more"><button class="btn" type="button" data-action="ref-rules-more">Показать ещё ${Math.min(12, filtered.length - visible.length)}</button></div>` : ''}`;
+  }
+
+  function refreshReferenceRulesResults() {
+    const host = document.getElementById('rulesResults');
+    if (host) host.innerHTML = referenceRulesResultsHtml();
+  }
+
+  function renderActionsReference() {
+    const actions = REFERENCE.actions || [];
+    const activeCategory = state.ui.actions.category || 'all';
+    const activeType = state.ui.actions.type || 'all';
+    const categoryTabs = REFERENCE.actionCategories.map(category => {
+      const active = category.id === activeCategory;
+      return `<button class="lib-tab ref-filter-tab${active ? ' is-active' : ''}" type="button" data-action="ref-action-category" data-tab="${esc(category.id)}" aria-pressed="${active}" aria-controls="actionsResults">${esc(category.label)} <span>${referenceCategoryCount(actions, category.id)}</span></button>`;
+    }).join('');
+    const categoryPool = actions.filter(action => activeCategory === 'all' || (action.categories || []).includes(activeCategory));
+    const typeTabs = REFERENCE.actionTypes.map(type => {
+      const count = type.id === 'all' ? categoryPool.length : categoryPool.filter(action => action.type === type.id).length;
+      const active = type.id === activeType;
+      return `<button class="ref-type-tab${active ? ' is-active' : ''}" type="button" data-action="ref-action-type" data-type="${esc(type.id)}" aria-pressed="${active}" aria-controls="actionsResults">${esc(type.label)} <span>${count}</span></button>`;
+    }).join('');
+    return `
+      ${viewHead('Справочник', 'Действия', 'Правила действий из книг Shadowrun 5: бой, стрельба, рукопашная, особые приёмы (включая точечную атаку и стрельбу в голову), магия, декинг, риггинг, социум и мир. Фильтруйте по категории и типу действия; в карточках — проверка, эффекты и страница книги.')}
+      <section class="panel ref-panel">
+        <div class="panel-body">
+          <div class="ref-toolbar">
+            <div class="gm-screen-search-row ref-search-row">
+              <div class="input-wrap gm-search-wrap">${icon('search')}<input class="input" id="actionsSearch" type="search" placeholder="Найти: точечная атака, голова, Брутфорс, спринт…" aria-label="Поиск по действиям" value="${esc(state.ui.actions.query || '')}" autocomplete="off"></div>
+              <span class="save-note gm-screen-hint">Поиск, категория и тип действия запоминаются в этом браузере.</span>
+            </div>
+            <div class="ref-filter-row">
+              <span class="ref-filter-label">Категории</span>
+              <div class="lib-tabs ref-filter-tabs" role="group" aria-label="Категории действий">${categoryTabs}</div>
+            </div>
+            <div class="ref-filter-row">
+              <span class="ref-filter-label">Тип действия</span>
+              <div class="ref-type-tabs" role="group" aria-label="Тип действия">${typeTabs}</div>
+            </div>
+          </div>
+          <div id="actionsResults">${referenceActionsResultsHtml()}</div>
+          <p class="save-note ref-footnote">Страницы указаны по печатной нумерации книг. Это краткая выжимка механик: в спорных случаях сверяйтесь с книгой.</p>
+        </div>
+      </section>`;
+  }
+
+  function renderRulesReference() {
+    const rules = REFERENCE.rules || [];
+    const activeCategory = state.ui.rules.category || 'all';
+    const categoryTabs = REFERENCE.ruleCategories.map(category => {
+      const active = category.id === activeCategory;
+      return `<button class="lib-tab ref-filter-tab${active ? ' is-active' : ''}" type="button" data-action="ref-rule-category" data-tab="${esc(category.id)}" aria-pressed="${active}" aria-controls="rulesResults">${esc(category.label)} <span>${referenceCategoryCount(rules, category.id)}</span></button>`;
+    }).join('');
+    return `
+      ${viewHead('Справочник', 'Правила', 'Общие правила из книг Shadowrun 5: броня и обуза, ранения и лечение, проверки и Грань, социум, окружение, быт, создание и развитие, декинг, магия и риггинг. Материал разбит по темам; фильтруйте категории и ищите по названию, механике и источнику.')}
+      <section class="panel ref-panel">
+        <div class="panel-body">
+          <div class="ref-toolbar">
+            <div class="gm-screen-search-row ref-search-row">
+              <div class="input-wrap gm-search-wrap">${icon('search')}<input class="input" id="rulesSearch" type="search" placeholder="Найти: броня и обуза, лечение, лимит, метки…" aria-label="Поиск по правилам" value="${esc(state.ui.rules.query || '')}" autocomplete="off"></div>
+              <span class="save-note gm-screen-hint">Поиск и категория запоминаются в этом браузере.</span>
+            </div>
+            <div class="ref-filter-row">
+              <span class="ref-filter-label">Категории</span>
+              <div class="lib-tabs ref-filter-tabs" role="group" aria-label="Категории правил">${categoryTabs}</div>
+            </div>
+          </div>
+          <div id="rulesResults">${referenceRulesResultsHtml()}</div>
+          <p class="save-note ref-footnote">Страницы указаны по печатной нумерации книг. Это краткая выжимка механик: в спорных случаях сверяйтесь с книгой.</p>
         </div>
       </section>`;
   }
@@ -10869,6 +11124,8 @@
     if (view === 'vehicles') return ch.vehicles.length;
     if (view === 'contacts') return ch.contacts.length;
     if (view === 'library') return ALL_CATALOG.length;
+    if (view === 'actions') return (REFERENCE.actions || []).length;
+    if (view === 'rules') return (REFERENCE.rules || []).length;
     return null;
   }
 
@@ -10964,6 +11221,8 @@
     contacts: renderContacts,
     notes: renderNotes,
     library: renderLibrary,
+    actions: renderActionsReference,
+    rules: renderRulesReference,
     gmscreen: renderGmScreen,
   };
 
@@ -10993,6 +11252,8 @@
     augments: 'аугментации импланты препараты кибервэр биовэр',
     vehicles: 'транспорт дроны машины',
     library: 'библиотека каталог предметы',
+    actions: 'действия справочник бой стрельба рукопашная приёмы магия декинг матрица риггинг социум мир',
+    rules: 'правила справочник броня обуза ранения лечение проверки грань декинг магия матрица риггинг социум создание',
     gmscreen: 'ширма мастера ведущего правила таблицы',
   };
 
@@ -11007,6 +11268,8 @@
 
   let searchCatalogIndex = null;
   let searchRuleIndex = null;
+  let searchActionIndex = null;
+  let searchReferenceRuleIndex = null;
 
   function searchNorm(value) {
     return norm(String(value || ''));
@@ -11035,6 +11298,28 @@
       }));
     }
     return searchRuleIndex;
+  }
+
+  function searchActionEntries() {
+    if (!searchActionIndex) {
+      searchActionIndex = (REFERENCE.actions || []).map(action => ({
+        action,
+        title: searchNorm(action.title),
+        haystack: referenceActionHaystack(action),
+      }));
+    }
+    return searchActionIndex;
+  }
+
+  function searchReferenceRuleEntries() {
+    if (!searchReferenceRuleIndex) {
+      searchReferenceRuleIndex = (REFERENCE.rules || []).map(rule => ({
+        rule,
+        title: searchNorm(rule.title),
+        haystack: referenceRuleHaystack(rule),
+      }));
+    }
+    return searchReferenceRuleIndex;
   }
 
   function searchScore(query, title, haystack, typeWeight) {
@@ -11084,13 +11369,31 @@
         score, order: results.length,
       });
     }
+    for (const entry of searchActionEntries()) {
+      const score = searchScore(query, entry.title, entry.haystack, 2);
+      if (score === null) continue;
+      results.push({
+        type: 'referenceAction', title: entry.action.title, meta: `Действия · ${entry.action.source || 'Справочник'}`,
+        snippet: entry.action.summary || '', actionId: entry.action.id, actionTitle: entry.action.title,
+        score, order: results.length,
+      });
+    }
+    for (const entry of searchReferenceRuleEntries()) {
+      const score = searchScore(query, entry.title, entry.haystack, 3);
+      if (score === null) continue;
+      results.push({
+        type: 'referenceRule', title: entry.rule.title, meta: `Правила · ${entry.rule.source || 'Справочник'}`,
+        snippet: entry.rule.summary || '', ruleId: entry.rule.id, ruleTitle: entry.rule.title,
+        score, order: results.length,
+      });
+    }
     results.sort((left, right) => left.score - right.score || left.order - right.order);
     return results;
   }
 
   function searchResultHtml(result, index) {
     const active = index === searchState.activeIndex;
-    const kindLabels = { view: 'Раздел', command: 'Команда', catalog: 'Каталог', rule: 'Правило' };
+    const kindLabels = { view: 'Раздел', command: 'Команда', catalog: 'Каталог', rule: 'Правило', referenceAction: 'Действие', referenceRule: 'Правило' };
     return `<button class="search-result${active ? ' is-active' : ''}" type="button" role="option" id="search-option-${index}" aria-selected="${active}" data-action="search-result" data-index="${index}">
       <span class="search-result-main">
         <span class="search-result-title">${esc(result.title)}</span>
@@ -11112,8 +11415,8 @@
     if (!query) {
       searchState.results = [];
       searchState.activeIndex = 0;
-      status.textContent = 'Начните вводить запрос. Например: «Аптечка», «Кибердека», «Контакты», «укрытие».';
-      host.innerHTML = '<div class="search-empty">Поиск идёт одновременно по разделам листа, каталогу и ширме ведущего.</div>';
+      status.textContent = 'Начните вводить запрос. Например: «Аптечка», «Кибердека», «Точечная атака», «Броня и обуза».';
+      host.innerHTML = '<div class="search-empty">Поиск идёт одновременно по разделам листа, каталогу, действиям, правилам и ширме ведущего.</div>';
       more.innerHTML = '';
       input.removeAttribute('aria-activedescendant');
       return;
@@ -11126,7 +11429,7 @@
     const visible = results.slice(0, visibleCount);
     if (!results.length) {
       status.textContent = `По запросу «${query}» ничего не найдено.`;
-      host.innerHTML = '<div class="search-empty">Попробуйте другое слово: «Аптечка», «Кибердека», «Контакты», «укрытие».</div>';
+      host.innerHTML = '<div class="search-empty">Попробуйте другое слово: «Аптечка», «Кибердека», «Точечная атака», «Броня и обуза».</div>';
       more.innerHTML = '';
       input.removeAttribute('aria-activedescendant');
       return;
@@ -11143,12 +11446,12 @@
     return `<div class="modal-backdrop">
       <section class="modal search-palette-modal" role="dialog" aria-modal="true" aria-labelledby="searchPaletteTitle">
         <div class="modal-head">
-          <div><h2 id="searchPaletteTitle">Глобальный поиск</h2><p>Разделы листа, позиции каталога, правила ширмы ведущего и команды — в одном окне. Ctrl+K открывает поиск с любого экрана.</p></div>
+          <div><h2 id="searchPaletteTitle">Глобальный поиск</h2><p>Разделы листа, позиции каталога, действия, правила, ширма ведущего и команды — в одном окне. Ctrl+K открывает поиск с любого экрана.</p></div>
           <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть поиск">${icon('close')}</button>
         </div>
         <div class="modal-content">
-          <div class="search-box">${icon('search')}<input class="input" id="searchInput" type="search" role="combobox" aria-controls="searchResults" aria-expanded="true" aria-autocomplete="list" placeholder="Найти навык, предмет, правило или раздел…" autocomplete="off" spellcheck="false" aria-label="Глобальный поиск"></div>
-          <div class="search-status" id="searchStatus" role="status" aria-live="polite">Начните вводить запрос. Например: «Аптечка», «Кибердека», «Контакты», «укрытие».</div>
+          <div class="search-box">${icon('search')}<input class="input" id="searchInput" type="search" role="combobox" aria-controls="searchResults" aria-expanded="true" aria-autocomplete="list" placeholder="Найти навык, предмет, действие, правило или раздел…" autocomplete="off" spellcheck="false" aria-label="Глобальный поиск"></div>
+          <div class="search-status" id="searchStatus" role="status" aria-live="polite">Начните вводить запрос. Например: «Аптечка», «Кибердека», «Точечная атака», «Броня и обуза».</div>
           <div class="search-results" id="searchResults" role="listbox" aria-label="Результаты поиска"></div>
           <div class="search-more" id="searchMore"></div>
         </div>
@@ -11206,6 +11509,26 @@
         renderView(false);
       } else {
         navigateTo('gmscreen');
+      }
+      return;
+    }
+    if (result.type === 'referenceAction') {
+      state.ui.actions = { category: 'all', type: 'all', query: result.actionTitle || result.title, visible: 24 };
+      if (state.ui.activeTab === 'actions') {
+        saveState();
+        renderView(false);
+      } else {
+        navigateTo('actions');
+      }
+      return;
+    }
+    if (result.type === 'referenceRule') {
+      state.ui.rules = { category: 'all', query: result.ruleTitle || result.title, visible: 12 };
+      if (state.ui.activeTab === 'rules') {
+        saveState();
+        renderView(false);
+      } else {
+        navigateTo('rules');
       }
     }
   }
@@ -12582,6 +12905,53 @@
         renderView(true);
         break;
       }
+      case 'ref-action-category': {
+        const categoryId = actionElement.dataset.tab;
+        if (!REFERENCE.actionCategories.some(category => category.id === categoryId)) break;
+        state.ui.actions.category = categoryId;
+        state.ui.actions.visible = 24;
+        saveState();
+        renderView(true);
+        break;
+      }
+      case 'ref-action-type': {
+        const typeId = actionElement.dataset.type;
+        if (!REFERENCE.actionTypes.some(type => type.id === typeId)) break;
+        state.ui.actions.type = typeId;
+        state.ui.actions.visible = 24;
+        saveState();
+        renderView(true);
+        break;
+      }
+      case 'ref-actions-more':
+        state.ui.actions.visible = int(state.ui.actions.visible, 24) + 24;
+        saveState();
+        renderView(true);
+        break;
+      case 'ref-rule-category': {
+        const categoryId = actionElement.dataset.tab;
+        if (!REFERENCE.ruleCategories.some(category => category.id === categoryId)) break;
+        state.ui.rules.category = categoryId;
+        state.ui.rules.visible = 12;
+        saveState();
+        renderView(true);
+        break;
+      }
+      case 'ref-rules-more':
+        state.ui.rules.visible = int(state.ui.rules.visible, 12) + 12;
+        saveState();
+        renderView(true);
+        break;
+      case 'open-decking-actions':
+        state.ui.actions = { category: 'decking', type: 'all', query: '', visible: 24 };
+        saveState();
+        navigateTo('actions');
+        break;
+      case 'open-decking-rules':
+        state.ui.rules = { category: 'decking', query: '', visible: 24 };
+        saveState();
+        navigateTo('rules');
+        break;
       default:
         break;
     }
@@ -12672,6 +13042,20 @@
     if (target.id === 'gmSearch') {
       state.ui.gmQuery = target.value;
       refreshGmScreenResults();
+      saveState();
+      return;
+    }
+    if (target.id === 'actionsSearch') {
+      state.ui.actions.query = target.value;
+      state.ui.actions.visible = 24;
+      refreshReferenceActionsResults();
+      saveState();
+      return;
+    }
+    if (target.id === 'rulesSearch') {
+      state.ui.rules.query = target.value;
+      state.ui.rules.visible = 12;
+      refreshReferenceRulesResults();
       saveState();
       return;
     }

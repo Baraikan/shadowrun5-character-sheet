@@ -60,6 +60,7 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "data\catalog.js") -Destination (
 Copy-Item -LiteralPath (Join-Path $projectRoot "data\life-modules.js") -Destination (Join-Path $assetsDir "life-modules.js") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "data\auto-bonuses.js") -Destination (Join-Path $assetsDir "auto-bonuses.js") -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "data\gear-accessories.js") -Destination (Join-Path $assetsDir "gear-accessories.js") -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot "data\reference.js") -Destination (Join-Path $assetsDir "reference.js") -Force
 
 if (Test-Path -LiteralPath $buildDir) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $buildDir, (Join-Path $buildDir "classes"), (Join-Path $buildDir "dex"), (Join-Path $buildDir "gen") | Out-Null
