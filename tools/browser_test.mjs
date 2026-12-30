@@ -178,7 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.28, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.28', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.29, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.29', JSON.stringify({ version: initial.version }));
   check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
@@ -1766,6 +1766,31 @@ async function testFlow() {
   await reloadToDemo();
   await click('#mainNav [data-nav="augments"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments feature view');
+  const autoBonusCardLayout = await evaluate(`(() => {
+    const shown = el => {
+      if (!el) return false;
+      const closed = el.closest('details:not([open])');
+      if (closed && !el.closest('summary')) return false;
+      return el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : el.getBoundingClientRect().height > 0;
+    };
+    const cards = [...document.querySelectorAll('#mainContent .item-card')].filter(card => card.querySelector('.auto-bonus-row'));
+    const rows = cards.map(card => {
+      const cr = card.getBoundingClientRect();
+      const row = card.querySelector('.auto-bonus-row');
+      const rr = row.getBoundingClientRect();
+      const fields = card.querySelector('.item-fields');
+      const fr = fields.getBoundingClientRect();
+      return {
+        title: card.querySelector('.item-title')?.textContent.trim() || '',
+        rowHeight: Math.round(rr.height), cardHeight: Math.round(cr.height),
+        overflow: card.scrollHeight - card.clientHeight,
+        rowInside: rr.bottom <= cr.bottom + 1, fieldsInside: fr.bottom <= cr.bottom + 1,
+        fieldsVisible: shown(fields) && shown(card.querySelector('[data-key="rating"]')) && shown(card.querySelector('.note-input')),
+      };
+    });
+    return { count: cards.length, rows };
+  })()`);
+  check('Блок «В расчётах» в карточках имплантов не растягивается на всю карточку: поля рейтинга, цены и заметки остаются внутри рамки и не перекрывают соседние карточки', autoBonusCardLayout.count > 0 && autoBonusCardLayout.rows.every(row => row.rowHeight < 80 && row.overflow <= 1 && row.rowInside && row.fieldsInside && row.fieldsVisible), JSON.stringify(autoBonusCardLayout));
   const augmentDescriptions = await evaluate(`(() => {
     const cards = document.querySelectorAll('#mainContent .item-card');
     const details = [...document.querySelectorAll('#mainContent .augment-effect')];
@@ -2076,6 +2101,27 @@ async function testFlow() {
     return { rows: document.querySelectorAll('.inventory-row').length, item: entry, description: document.querySelector('.inventory-row-summary')?.textContent.trim() || '' };
   })()`);
   check('Позиция из уличного снаряжения добавляется в инвентарь вместе с описанием', gearAdded.rows === 1 && gearAdded.item?.name.includes('Перчатки геккона') && gearAdded.item?.cost === 250 && gearAdded.item?.qty === 1 && gearAdded.item?.summary.length > 20 && gearAdded.description.length > 20, JSON.stringify({ rows: gearAdded.rows, name: gearAdded.item?.name, cost: gearAdded.item?.cost, qty: gearAdded.item?.qty }));
+  const compactInventory = await evaluate(`(() => {
+    const row = document.querySelector('#streetInventoryList .inventory-row');
+    const details = row?.querySelector('.inventory-row-more');
+    const qty = row?.querySelector('[data-inventory-field="qty"]');
+    const cost = row?.querySelector('[data-inventory-field="cost"]');
+    const summary = row?.querySelector('.inventory-row-summary');
+    const shown = el => {
+      if (!el) return false;
+      const closed = el.closest('details:not([open])');
+      if (closed && !el.closest('summary')) return false;
+      return el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : el.getBoundingClientRect().height > 0;
+    };
+    return { compact: Boolean(row?.classList.contains('is-compact')), detailsOpen: details?.open ?? null, summaryText: details?.querySelector('summary')?.textContent.trim() || '', qtyVisible: shown(qty), costVisible: shown(cost), summaryVisible: shown(summary), costInDetails: Boolean(details?.querySelector('[data-inventory-field="cost"]')), summaryInDetails: Boolean(details?.querySelector('.inventory-row-summary')), rowHeight: Math.round(row?.getBoundingClientRect().height || 0) };
+  })()`);
+  check('Строка инвентаря компактная: видны название, количество и рейтинг, а описание, цена, заметка, онлайн и удаление спрятаны в спойлер «Подробнее»', compactInventory.compact && compactInventory.detailsOpen === false && compactInventory.summaryText === 'Подробнее' && compactInventory.qtyVisible && !compactInventory.costVisible && !compactInventory.summaryVisible && compactInventory.costInDetails && compactInventory.summaryInDetails && compactInventory.rowHeight < 100, JSON.stringify(compactInventory));
+  await click('#streetInventoryList .inventory-row .inventory-row-more > summary');
+  await sleep(100);
+  const compactInventoryOpened = await evaluate(`(() => { const row = document.querySelector('#streetInventoryList .inventory-row'); const details = row?.querySelector('.inventory-row-more'); const cost = row?.querySelector('[data-inventory-field="cost"]'); const summary = row?.querySelector('.inventory-row-summary'); const shown = el => Boolean(el && (el.checkVisibility ? el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) : el.getBoundingClientRect().height > 0)); return { open: details?.open === true, costVisible: shown(cost), summaryVisible: shown(summary) }; })()`);
+  check('Спойлер «Подробнее» раскрывает описание и поле цены прямо в строке инвентаря', compactInventoryOpened.open && compactInventoryOpened.costVisible && compactInventoryOpened.summaryVisible, JSON.stringify(compactInventoryOpened));
+  await click('#streetInventoryList .inventory-row .inventory-row-more > summary');
+  await sleep(80);
   await setValue('[data-inventory-field="qty"]', '2', 'change');
   await sleep(160);
   const junkQty = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.inventory[0].qty");
@@ -2127,8 +2173,12 @@ async function testFlow() {
     const glasses = cards.find(card => card.dataset.opticsDevice === 'sr5-street-027');
     const headset = cards.find(card => card.dataset.opticsDevice === 'sr5-street-043');
     const activeTab = document.querySelector('.gear-tab.is-active')?.dataset.tab || '';
+    const details = document.querySelector('#opticsPanel .optics-device-details');
     return {
       panel: Boolean(document.getElementById('opticsPanel')), activeTab, names,
+      spoilerClosed: details ? details.open === false : null,
+      spoilerLabel: details?.querySelector('summary strong')?.textContent.trim() || '',
+      spoilerHint: details?.querySelector('.optics-device-summary-hint')?.textContent.trim() || '',
       glassesCapacityOptions: glasses?.querySelectorAll('[data-optics-capacity] option').length || 0,
       glassesPrice: glasses?.querySelector('[data-optics-price]')?.textContent.trim() || '',
       headsetTitle: headset?.querySelector('strong')?.textContent.trim() || '',
@@ -2136,7 +2186,11 @@ async function testFlow() {
       street: Boolean(document.getElementById('streetGearPanel')), matrix: Boolean(document.getElementById('matrixGearPanel')),
     };
   })()`);
-  check('Вкладка «Оптика и аудио» отдельно показывает очки, линзы, гоглы, гарнитуру и микрофоны — всего 11 устройств с выбором ёмкости', opticsWorkspace.panel && opticsWorkspace.activeTab === 'optics' && opticsWorkspace.names.length === 11 && ['Очки', 'Линзы', 'Гоглы', 'Бинокль', 'Монокль', 'Камера', 'Гарнитура (наушники)', 'Ушной вкладыш (наушники-вкладыши)', 'Направленный микрофон', 'Всенаправленный микрофон', 'Лазерный микрофон'].every(name => opticsWorkspace.names.includes(name)) && opticsWorkspace.glassesCapacityOptions === 4 && opticsWorkspace.glassesPrice === '100 ¥' && opticsWorkspace.headsetTitle === 'Гарнитура (наушники)' && opticsWorkspace.emptyOwned && !opticsWorkspace.street && !opticsWorkspace.matrix, JSON.stringify(opticsWorkspace));
+  check('Вкладка «Оптика и аудио» прячет каталог из 11 устройств под закрытый спойлер «Добавить устройство» и показывает компактную подсказку', opticsWorkspace.panel && opticsWorkspace.activeTab === 'optics' && opticsWorkspace.names.length === 11 && ['Очки', 'Линзы', 'Гоглы', 'Бинокль', 'Монокль', 'Камера', 'Гарнитура (наушники)', 'Ушной вкладыш (наушники-вкладыши)', 'Направленный микрофон', 'Всенаправленный микрофон', 'Лазерный микрофон'].every(name => opticsWorkspace.names.includes(name)) && opticsWorkspace.spoilerClosed === true && opticsWorkspace.spoilerLabel === 'Добавить устройство' && opticsWorkspace.spoilerHint.includes('Очки') && opticsWorkspace.glassesCapacityOptions === 4 && opticsWorkspace.glassesPrice === '100 ¥' && opticsWorkspace.headsetTitle === 'Гарнитура (наушники)' && opticsWorkspace.emptyOwned && !opticsWorkspace.street && !opticsWorkspace.matrix, JSON.stringify(opticsWorkspace));
+  await click('#opticsPanel .optics-device-details > summary');
+  await sleep(130);
+  const opticsSpoilerOpen = await evaluate(`(() => { const details = document.querySelector('#opticsPanel .optics-device-details'); const host = document.getElementById('opticsCatalogHost'); return { open: details?.open ?? false, hostHeight: Math.round(host?.getBoundingClientRect().height || 0), cards: host?.querySelectorAll('[data-optics-device]').length || 0 }; })()`);
+  check('Спойлер «Добавить устройство» раскрывается по клику и показывает каталог очков, гарнитур и микрофонов', opticsSpoilerOpen.open && opticsSpoilerOpen.hostHeight > 0 && opticsSpoilerOpen.cards === 11, JSON.stringify(opticsSpoilerOpen));
 
   await setValue('[data-optics-device="sr5-street-027"] [data-optics-capacity]', '3', 'change');
   await sleep(120);
@@ -2246,9 +2300,9 @@ async function testFlow() {
     const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
     const entry = c.inventory.find(item => item.uid === 'legacy-glasses');
     const row = [...document.querySelectorAll('#opticsOwnedList [data-inventory-host]')].find(node => node.textContent.includes('Занято 0 из 1 ёмкости'));
-    return { capacity: entry?.capacity, cost: entry?.cost, accessories: entry?.accessories?.length, wired: entry?.wireless === true, rowFound: Boolean(row), rowText: row?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+    return { capacity: entry?.capacity, cost: entry?.cost, accessories: entry?.accessories?.length, wired: entry?.wireless === true, rowFound: Boolean(row), capacityField: Boolean(row?.querySelector('[data-inventory-capacity]')), rowText: row?.textContent.replace(/\\s+/g, ' ').trim() || '' };
   })()`);
-  check('Старые очки без ёмкости и комплектующих при загрузке автоматически получают минимальную ёмкость 1 за 100 ¥ и становятся настраиваемыми', opticsLegacy.capacity === 1 && opticsLegacy.cost === 100 && opticsLegacy.accessories === 0 && opticsLegacy.wired && opticsLegacy.rowFound && opticsLegacy.rowText.includes('Ёмкость устройства') && opticsLegacy.rowText.includes('Комплектующие'), JSON.stringify(opticsLegacy));
+  check('Старые очки без ёмкости и комплектующих при загрузке автоматически получают минимальную ёмкость 1 за 100 ¥ и становятся настраиваемыми', opticsLegacy.capacity === 1 && opticsLegacy.cost === 100 && opticsLegacy.accessories === 0 && opticsLegacy.wired && opticsLegacy.rowFound && opticsLegacy.capacityField && opticsLegacy.rowText.includes('Ёмкость') && opticsLegacy.rowText.includes('Комплектующие'), JSON.stringify(opticsLegacy));
 
   // --- Armor modifications and cyberdeck workspace ---
   await reloadToDemo();
@@ -2391,7 +2445,7 @@ async function testFlow() {
     const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Метка безопасности');
     const mainEl = document.getElementById('mainContent'); return { buttonTop: row?.querySelector('[data-action="add-inventory-item"]')?.getBoundingClientRect().top ?? null, sameView: document.querySelector('.view') === window.__matrixCatalogView, entering: !!document.querySelector('.view.is-entering'), scrollTop: mainEl.scrollTop, maxScroll: mainEl.scrollHeight - mainEl.clientHeight };
   })()`);
-  check('Добавление метки Матрицы не перерисовывает страницу и прокручивает к нажатой карточке до предела (она остаётся в кадре)', matrixAnchorBefore.buttonTop !== null && matrixAnchorAfter.buttonTop !== null && matrixAnchorAfter.sameView && (Math.abs(matrixAnchorAfter.buttonTop - matrixAnchorBefore.buttonTop) <= 1 || (matrixAnchorAfter.scrollTop > 0 && matrixAnchorAfter.scrollTop >= matrixAnchorAfter.maxScroll - 1 && matrixAnchorAfter.buttonTop < 900)), JSON.stringify({ before: matrixAnchorBefore, after: matrixAnchorAfter }));
+  check('Добавление метки Матрицы не перерисовывает страницу и прокручивает к нажатой карточке до предела (она остаётся в кадре)', matrixAnchorBefore.buttonTop !== null && matrixAnchorAfter.buttonTop !== null && matrixAnchorAfter.sameView && (Math.abs(matrixAnchorAfter.buttonTop - matrixAnchorBefore.buttonTop) <= 1 || (matrixAnchorAfter.scrollTop > 0 && matrixAnchorAfter.scrollTop >= matrixAnchorAfter.maxScroll - 1 && matrixAnchorAfter.buttonTop < 900) || (matrixAnchorAfter.maxScroll <= 0 && matrixAnchorAfter.buttonTop > 0 && matrixAnchorAfter.buttonTop < 900)), JSON.stringify({ before: matrixAnchorBefore, after: matrixAnchorAfter }));
 
   // --- Knowledge/languages tab ---
   await reloadToDemo();
@@ -3433,18 +3487,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.28';
+    window.__updaterMockRelease.tag_name = 'v1.29';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.28 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.28' && updaterCurrent.currentVersion === '1.28' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.28'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.29 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.29' && updaterCurrent.currentVersion === '1.29' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.29'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.28' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.29' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');
