@@ -178,7 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.34, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.34', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.35, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.35', JSON.stringify({ version: initial.version }));
   check('Все 19 разделов навигации на месте', initial.nav === 19, `получено ${initial.nav}`);
   check('В хабе «Игра» первыми идут «Стол», «Журнал» и «Создание»', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Стол|Журнал|Создание');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 481 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
@@ -332,38 +332,104 @@ async function testFlow() {
   await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && !!document.getElementById('actionsSearch')", 'actions reference view');
   const refActionsInitial = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('[data-ref-action]')];
-    const tabs = [...document.querySelectorAll('.ref-filter-tab')];
-    const types = [...document.querySelectorAll('.ref-type-tab')];
+    const groups = [...document.querySelectorAll('.ref-group-tab')];
+    const subs = [...document.querySelectorAll('.ref-sub-tab')];
+    const countOf = button => Number(button.querySelector('span')?.textContent || 0);
+    const groupCounts = groups.map(countOf);
     return {
       activeTab: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '',
       group: [...document.querySelectorAll('#mainNav .nav-label')].some(node => node.textContent.trim() === 'Справочник'),
       title: document.querySelector('.view-title')?.textContent.trim() || '',
-      categoryIds: tabs.map(tab => tab.dataset.tab),
-      typeIds: types.map(tab => tab.dataset.type),
+      groupIds: groups.map(button => button.dataset.group),
+      groupLabels: groups.map(button => button.textContent.replace(/\\s+/g, ' ').trim()),
+      groupCounts,
+      subIds: subs.map(button => button.dataset.sub),
+      subLabels: subs.map(button => button.textContent.replace(/\\s+/g, ' ').trim()),
       cards: cards.length, total: window.SR5_REFERENCE.actions.length,
       open: cards.filter(card => card.open).length,
-      all: tabs.find(tab => tab.dataset.tab === 'all')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      activeGroup: document.querySelector('.ref-group-tab.is-active')?.dataset.group || '',
+      activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
+      countsSum: groupCounts.slice(1).reduce((sum, value) => sum + value, 0),
       searchVisible: Boolean(document.getElementById('actionsSearch')),
       sources: cards.filter(card => card.querySelector('.ref-card-source')?.textContent.trim()).length,
     };
   })()`);
-  check('Вкладка «Действия» открывается из справочника, показывает все действия и фильтры категорий и типов', refActionsInitial.activeTab === 'actions' && refActionsInitial.group && refActionsInitial.title === 'Действия' && refActionsInitial.categoryIds.join('|') === 'all|combat|techniques|ranged|melee|decking|magic|rigging|social|world' && refActionsInitial.typeIds.join('|') === 'all|free|simple|complex|interrupt|varies|special' && refActionsInitial.total >= 50 && refActionsInitial.cards === Math.min(24, refActionsInitial.total) && refActionsInitial.open === refActionsInitial.cards && refActionsInitial.all === `Все ${refActionsInitial.total}` && refActionsInitial.searchVisible && refActionsInitial.sources === refActionsInitial.cards, JSON.stringify(refActionsInitial));
+  check('Вкладка «Действия» делит материал на группы «Особые/Магические/Прерывающие/Простые/Сложные/Свободные/Варьирующиеся», а темы оставляет подкатегориями', refActionsInitial.activeTab === 'actions' && refActionsInitial.group && refActionsInitial.title === 'Действия' && refActionsInitial.groupIds.join('|') === 'all|special|magic|interrupt|simple|complex|free|varies' && refActionsInitial.groupLabels.join('|') === 'Все 271|Особые 67|Магические 30|Прерывающие 17|Простые 41|Сложные 88|Свободные 25|Варьирующиеся 3' && refActionsInitial.countsSum === refActionsInitial.total && refActionsInitial.subIds.join('|') === 'all|combat|techniques|ranged|melee|decking|magic|rigging|social|world' && refActionsInitial.subLabels.join('|') === 'Все темы 271|Бой 183|Приёмы 132|Стрельба 55|Рукопашная 80|Декинг 51|Магия 30|Риггинг 40|Социум 4|В мире 8' && refActionsInitial.activeGroup === 'all' && refActionsInitial.activeSub === 'all' && refActionsInitial.cards === Math.min(24, refActionsInitial.total) && refActionsInitial.open === refActionsInitial.cards && refActionsInitial.searchVisible && refActionsInitial.sources === refActionsInitial.cards, JSON.stringify(refActionsInitial));
   await screenshot('108-actions-reference.png');
   await click('[data-action="ref-actions-more"]');
   const refActionsMore = await evaluate("({ cards: document.querySelectorAll('[data-ref-action]').length, visible: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions.visible })");
   check('Справочник действий догружает следующую порцию карточек кнопкой «Показать ещё»', refActionsMore.cards > refActionsInitial.cards && refActionsMore.visible === 48, JSON.stringify(refActionsMore));
-  await click('.ref-filter-tab[data-tab="techniques"]');
+  await click('.ref-group-tab[data-group="simple"]');
   await sleep(100);
-  const refTechniques = await evaluate(`(() => {
+  const refSimpleGroup = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('[data-ref-action]')];
+    const group = document.querySelector('.ref-group-tab.is-active');
+    const subs = [...document.querySelectorAll('.ref-sub-tab')];
     return {
-      active: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
-      activeType: document.querySelector('.ref-type-tab.is-active')?.dataset.type || '',
-      count: cards.length,
-      allTechniques: cards.every(card => (window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction)?.categories || []).includes('techniques')),
+      activeGroup: group?.dataset.group || '',
+      activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
+      groupCount: Number(group?.querySelector('span')?.textContent || 0),
+      subIds: subs.map(button => button.dataset.sub),
+      subLabels: subs.map(button => button.textContent.replace(/\\s+/g, ' ').trim()),
+      cards: cards.length,
+      allSimple: cards.every(card => {
+        const action = window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction);
+        return action?.type === 'simple' && !(action.categories || []).includes('magic');
+      }),
     };
   })()`);
-  check('Фильтр «Приёмы» оставляет только приёмы, сохраняя фильтр типов', refTechniques.active === 'techniques' && refTechniques.activeType === 'all' && refTechniques.count > 0 && refTechniques.allTechniques, JSON.stringify(refTechniques));
+  check('Группа «Простые» содержит только простые немагические действия и разбита на тематические подкатегории без «Магии»', refSimpleGroup.activeGroup === 'simple' && refSimpleGroup.activeSub === 'all' && refSimpleGroup.groupCount === 41 && refSimpleGroup.subIds.join('|') === 'all|combat|techniques|ranged|melee|decking|rigging|social|world' && refSimpleGroup.subLabels.join('|') === 'Все темы 41|Бой 28|Приёмы 9|Стрельба 15|Рукопашная 7|Декинг 9|Риггинг 5|Социум 1|В мире 4' && refSimpleGroup.cards === 24 && refSimpleGroup.allSimple, JSON.stringify(refSimpleGroup));
+  await click('.ref-sub-tab[data-sub="combat"]');
+  await sleep(100);
+  const refSimpleCombat = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    return {
+      activeGroup: document.querySelector('.ref-group-tab.is-active')?.dataset.group || '',
+      activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
+      cards: cards.length,
+      allSimpleCombat: cards.every(card => {
+        const action = window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction);
+        return action?.type === 'simple' && !(action.categories || []).includes('magic') && (action.categories || []).includes('combat');
+      }),
+    };
+  })()`);
+  check('Подкатегория «Бой» внутри «Простых» оставляет только простые боевые действия', refSimpleCombat.activeGroup === 'simple' && refSimpleCombat.activeSub === 'combat' && refSimpleCombat.cards > 0 && refSimpleCombat.allSimpleCombat, JSON.stringify(refSimpleCombat));
+  await screenshot('116-actions-simple-combat.png');
+  await click('.ref-group-tab[data-group="magic"]');
+  await sleep(100);
+  const refMagicGroup = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    const group = document.querySelector('.ref-group-tab.is-active');
+    const subs = [...document.querySelectorAll('.ref-sub-tab')];
+    return {
+      activeGroup: group?.dataset.group || '',
+      activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
+      groupCount: Number(group?.querySelector('span')?.textContent || 0),
+      subIds: subs.map(button => button.dataset.sub),
+      subLabels: subs.map(button => button.textContent.replace(/\\s+/g, ' ').trim()),
+      cards: cards.length,
+      allMagic: cards.every(card => (window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction)?.categories || []).includes('magic')),
+    };
+  })()`);
+  check('Группа «Магические» собрана отдельно, а её подкатегории — тематические (Бой, Приёмы, Социум)', refMagicGroup.activeGroup === 'magic' && refMagicGroup.activeSub === 'all' && refMagicGroup.groupCount === 30 && refMagicGroup.subIds.join('|') === 'all|combat|techniques|social' && refMagicGroup.subLabels.join('|') === 'Все темы 30|Бой 7|Приёмы 6|Социум 1' && refMagicGroup.cards === 24 && refMagicGroup.allMagic, JSON.stringify(refMagicGroup));
+  await screenshot('117-actions-magic-group.png');
+  await click('.ref-sub-tab[data-sub="combat"]');
+  await sleep(100);
+  const refMagicCombat = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-ref-action]')];
+    return {
+      activeGroup: document.querySelector('.ref-group-tab.is-active')?.dataset.group || '',
+      activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
+      cards: cards.length,
+      allMagicCombat: cards.every(card => {
+        const action = window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction);
+        return (action?.categories || []).includes('magic') && (action?.categories || []).includes('combat');
+      }),
+    };
+  })()`);
+  check('Подкатегория «Бой» внутри «Магических» оставляет магические боевые действия', refMagicCombat.activeGroup === 'magic' && refMagicCombat.activeSub === 'combat' && refMagicCombat.cards === 7 && refMagicCombat.allMagicCombat, JSON.stringify(refMagicCombat));
+  await click('.ref-group-tab[data-group="free"]');
+  await sleep(100);
   await setValue('#actionsSearch', 'голов');
   await waitFor("[...document.querySelectorAll('#actionsResults .ref-card-title')].some(node => node.textContent.trim() === 'Точечная атака')", 'called shot action card');
   const refCalledShot = await evaluate(`(() => {
@@ -381,40 +447,43 @@ async function testFlow() {
   check('Поиск «голов» находит точечную атаку: свободное действие, штраф −4 и попадание в голову/жизненно важные органы', refCalledShot.title === 'Точечная атака' && refCalledShot.badge === 'Свободное' && refCalledShot.source.startsWith('ОКП') && refCalledShot.open && refCalledShot.storedQuery === 'голов' && /−4|-4/.test(refCalledShot.text) && /голов/i.test(refCalledShot.text) && /жизненно важн/i.test(refCalledShot.text), JSON.stringify(refCalledShot));
   await screenshot('109-actions-called-shot.png');
   await setValue('#actionsSearch', '');
-  await click('.ref-filter-tab[data-tab="all"]');
-  await click('.ref-filter-tab[data-tab="decking"]');
+  await click('.ref-group-tab[data-group="complex"]');
   await sleep(100);
-  await click('.ref-type-tab[data-type="complex"]');
+  await click('.ref-sub-tab[data-sub="decking"]');
   await sleep(100);
   await setValue('#actionsSearch', 'Брутфорс');
   await waitFor("[...document.querySelectorAll('#actionsResults .ref-card-title')].some(node => node.textContent.trim() === 'Брутфорс')", 'decking action search');
   const refDeckingAction = await evaluate(`(() => {
     const card = [...document.querySelectorAll('[data-ref-action]')].find(node => node.querySelector('.ref-card-title')?.textContent.trim() === 'Брутфорс');
     return {
-      activeCategory: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
-      activeType: document.querySelector('.ref-type-tab.is-active')?.dataset.type || '',
+      activeGroup: document.querySelector('.ref-group-tab.is-active')?.dataset.group || '',
+      activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
       cards: document.querySelectorAll('[data-ref-action]').length,
       title: card?.querySelector('.ref-card-title')?.textContent.trim() || '',
       badge: card?.querySelector('.ref-type-badge')?.textContent.trim() || '',
       text: (card?.textContent || '').replace(/\\s+/g, ' ').trim(),
+      allComplexDecking: [...document.querySelectorAll('[data-ref-action]')].every(node => {
+        const action = window.SR5_REFERENCE.actions.find(item => item.id === node.dataset.refAction);
+        return action?.type === 'complex' && !(action.categories || []).includes('magic') && (action.categories || []).includes('decking');
+      }),
     };
   })()`);
-  check('Фильтры «Декинг» и «Сложные» находят «Брутфорс» из матричных действий', refDeckingAction.activeCategory === 'decking' && refDeckingAction.activeType === 'complex' && refDeckingAction.title === 'Брутфорс' && refDeckingAction.badge === 'Сложное' && /Кибербой/i.test(refDeckingAction.text), JSON.stringify(refDeckingAction));
+  check('Группа «Сложные» и подкатегория «Декинг» находят «Брутфорс» из матричных действий', refDeckingAction.activeGroup === 'complex' && refDeckingAction.activeSub === 'decking' && refDeckingAction.title === 'Брутфорс' && refDeckingAction.badge === 'Сложное' && /Кибербой/i.test(refDeckingAction.text) && refDeckingAction.allComplexDecking, JSON.stringify(refDeckingAction));
   await screenshot('110-actions-decking.png');
   await send('Page.reload');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && !!document.getElementById('actionsSearch')", 'actions reference after reload');
   const refActionsPersisted = await evaluate(`(() => ({
     query: document.getElementById('actionsSearch')?.value || '',
-    activeCategory: document.querySelector('.ref-filter-tab.is-active')?.dataset.tab || '',
-    activeType: document.querySelector('.ref-type-tab.is-active')?.dataset.type || '',
+    activeGroup: document.querySelector('.ref-group-tab.is-active')?.dataset.group || '',
+    activeSub: document.querySelector('.ref-sub-tab.is-active')?.dataset.sub || '',
     cards: document.querySelectorAll('[data-ref-action]').length,
     titles: [...document.querySelectorAll('#actionsResults .ref-card-title')].map(node => node.textContent.trim()),
     stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions,
   }))()`);
-  check('Поиск, категория и тип действия сохраняются после перезагрузки', refActionsPersisted.query === 'Брутфорс' && refActionsPersisted.activeCategory === 'decking' && refActionsPersisted.activeType === 'complex' && refActionsPersisted.cards > 0 && refActionsPersisted.titles.includes('Брутфорс') && refActionsPersisted.stored.query === 'Брутфорс', JSON.stringify(refActionsPersisted));
+  check('Поиск, группа и подкатегория действия сохраняются после перезагрузки', refActionsPersisted.query === 'Брутфорс' && refActionsPersisted.activeGroup === 'complex' && refActionsPersisted.activeSub === 'decking' && refActionsPersisted.cards > 0 && refActionsPersisted.titles.includes('Брутфорс') && refActionsPersisted.stored.query === 'Брутфорс' && refActionsPersisted.stored.group === 'complex' && refActionsPersisted.stored.category === 'decking', JSON.stringify(refActionsPersisted));
   await setValue('#actionsSearch', '');
-  await click('.ref-filter-tab[data-tab="all"]');
-  await click('.ref-type-tab[data-type="all"]');
+  await click('.ref-group-tab[data-group="all"]');
+  await click('.ref-sub-tab[data-sub="all"]');
   await sleep(100);
 
   await click('#mainNav [data-nav="rules"]');
@@ -489,12 +558,12 @@ async function testFlow() {
   }))()`);
   check('Во вкладке «Кибердека» появились ссылки на матричные действия и правила декинга', matrixReferenceLinks.heading === 'Правила декинга' && matrixReferenceLinks.actions.join('|') === 'open-decking-actions|open-decking-rules' && matrixReferenceLinks.labels.some(label => label.includes('Матричные действия')) && matrixReferenceLinks.labels.some(label => label.includes('Правила декинга')), JSON.stringify(matrixReferenceLinks));
   await click('[data-action="open-decking-actions"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && document.querySelector('.ref-filter-tab.is-active')?.dataset.tab === 'decking'", 'decking actions from cyberdeck');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Действия' && document.querySelector('.ref-sub-tab.is-active')?.dataset.sub === 'decking'", 'decking actions from cyberdeck');
   const crossLinkActions = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('[data-ref-action]')];
-    return { count: cards.length, allDecking: cards.every(card => (window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction)?.categories || []).includes('decking')), title: cards[0]?.querySelector('.ref-card-title')?.textContent.trim() || '' };
+    return { count: cards.length, activeGroup: document.querySelector('.ref-group-tab.is-active')?.dataset.group || '', allDecking: cards.every(card => (window.SR5_REFERENCE.actions.find(item => item.id === card.dataset.refAction)?.categories || []).includes('decking')), title: cards[0]?.querySelector('.ref-card-title')?.textContent.trim() || '' };
   })()`);
-  check('Переход «Матричные действия» из «Кибердеки» открывает вкладку действий с фильтром «Декинг»', crossLinkActions.count > 0 && crossLinkActions.allDecking && crossLinkActions.title.length > 0, JSON.stringify(crossLinkActions));
+  check('Переход «Матричные действия» из «Кибердеки» открывает вкладку действий с подкатегорией «Декинг»', crossLinkActions.count > 0 && crossLinkActions.activeGroup === 'all' && crossLinkActions.allDecking && crossLinkActions.title.length > 0, JSON.stringify(crossLinkActions));
   await click('#mainNav [data-nav="matrix"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Кибердека' && !!document.querySelector('.matrix-reference-panel')", 'matrix reference links again');
   await click('[data-action="open-decking-rules"]');
@@ -530,8 +599,8 @@ async function testFlow() {
   const globalActionOpened = await evaluate("({ query: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.actions.query, cards: [...document.querySelectorAll('#actionsResults .ref-card-title')].map(node => node.textContent.trim()) })");
   check('Выбор действия из глобального поиска открывает вкладку «Действия» с его карточкой', globalActionOpened.query === 'Точечная атака' && globalActionOpened.cards.includes('Точечная атака'), JSON.stringify(globalActionOpened));
   await setValue('#actionsSearch', '');
-  await click('.ref-filter-tab[data-tab="all"]');
-  await click('.ref-type-tab[data-type="all"]');
+  await click('.ref-group-tab[data-group="all"]');
+  await click('.ref-sub-tab[data-sub="all"]');
   await sleep(100);
   await click('#mainNav [data-nav="overview"]');
   await waitFor("!!document.querySelector('.hero h1')", 'overview after reference views');
@@ -4666,18 +4735,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.34';
+    window.__updaterMockRelease.tag_name = 'v1.35';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.34 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.34' && updaterCurrent.currentVersion === '1.34' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.34'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.35 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.35' && updaterCurrent.currentVersion === '1.35' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.35'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.34' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.35' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');

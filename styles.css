@@ -11158,7 +11158,7 @@ textarea.note-input {
 
   .ref-filter-label {
     flex: none;
-    min-width: 78px;
+    min-width: 92px;
     color: var(--dim);
     font-family: var(--display);
     font-size: 10.5px;
