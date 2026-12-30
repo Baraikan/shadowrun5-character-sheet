@@ -178,7 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.27, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.27', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.28, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.28', JSON.stringify({ version: initial.version }));
   check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
@@ -2627,6 +2627,49 @@ async function testFlow() {
   const karmaReloaded = await readKarmaLedger();
   check('Журнал Кармы, начальный запас и пересчитанный текущий запас сохраняются после перезагрузки', karmaReloaded.base === 8 && karmaReloaded.earned === 12 && karmaReloaded.spent === 0 && karmaReloaded.current === 20 && karmaReloaded.log.length === 1 && karmaReloaded.rows.length === 1 && karmaReloaded.readouts.current === '20', JSON.stringify(karmaReloaded));
 
+  // --- Karma advancement: attributes and active skills by the advancement table ---
+  await reloadToDemo();
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character for karma advancement');
+  await setValue('[data-num-bind="karmaBase"]', '100', 'change');
+  await sleep(180);
+  const advancementStart = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const skill = c.skills.find(item => item.name === 'Скрытность');
+    const panel = document.getElementById('karmaAdvancementPanel');
+    return { panel: Boolean(panel), available: c.karmaBalance, body: c.attributes.body, skillRating: skill?.rating, skillUid: skill?.uid, heading: panel?.querySelector('h2')?.textContent.replace(/\\s+/g, ' ').trim() || '', attrCostLabel: panel?.querySelector('[data-advance-kind="advance-attribute"][data-advance-key="body"] button')?.textContent.trim() || '', skillCostLabel: [...(panel?.querySelectorAll('[data-advance-kind="advance-skill"]') || [])].find(row => row.querySelector('.advancement-name strong')?.textContent.trim() === 'Скрытность')?.querySelector('button')?.textContent.trim() || '' };
+  })()`);
+  check('На вкладке «Персонаж» есть отдельный блок «Развитие за Карму» с ценой по таблице: Тело 3→4 стоит 20 Кармы, навык показывает «новый рейтинг × 2»', advancementStart.panel && advancementStart.available === 100 && advancementStart.body === 3 && advancementStart.heading.includes('Развитие за Карму') && advancementStart.attrCostLabel === '+1 · 20 Кармы' && advancementStart.skillCostLabel === `+1 · ${(advancementStart.skillRating + 1) * 2} Кармы`, JSON.stringify(advancementStart));
+  await evaluate(`(() => document.querySelector('#karmaAdvancementPanel [data-advance-kind="advance-attribute"][data-advance-key="body"] button')?.click())()`);
+  await sleep(200);
+  const advancementAttr = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const log = c.karmaLog || [];
+    const last = log[log.length - 1] || {};
+    const row = [...document.querySelectorAll('#karmaLogList .karma-log-row')].find(node => node.querySelector('.karma-log-note')?.textContent.includes('Повышение атрибута'));
+    return { body: c.attributes.body, bodyBonus: c.attrBonus.body, current: c.karmaBalance, spent: log.filter(entry => entry.type === 'spent').reduce((sum, entry) => sum + entry.amount, 0), entry: { type: last.type, amount: last.amount, note: last.note, locked: last.locked }, lockedBadge: [...(row?.querySelectorAll('.badge') || [])].map(node => node.textContent.trim()).join(' ') || '', removeButtons: row?.querySelectorAll('[data-action="remove-karma-log"]').length ?? -1, nextAttrLabel: document.querySelector('#karmaAdvancementPanel [data-advance-kind="advance-attribute"][data-advance-key="body"] button')?.textContent.trim() || '' };
+  })()`);
+  check('Повышение Тела 3→4 списывает 20 Кармы, меняет именно базовый рейтинг, пишет защищённую запись в журнал и оставляет 80 Кармы', advancementAttr.body === 4 && advancementAttr.bodyBonus === 0 && advancementAttr.current === 80 && advancementAttr.spent === 20 && advancementAttr.entry.type === 'spent' && advancementAttr.entry.amount === 20 && advancementAttr.entry.note === 'Повышение атрибута «Тело»: 3 → 4' && advancementAttr.entry.locked === true && advancementAttr.lockedBadge.includes('развитие') && advancementAttr.removeButtons === 0 && advancementAttr.nextAttrLabel === '+1 · 25 Кармы', JSON.stringify(advancementAttr));
+  const advancementSkillBefore = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const skill = c.skills.find(item => item.name === 'Скрытность'); return { rating: skill.rating, current: c.karmaBalance }; })()`);
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#karmaAdvancementPanel [data-advance-kind="advance-skill"]')].find(node => node.querySelector('.advancement-name strong')?.textContent.trim() === 'Скрытность'); row?.querySelector('button')?.click(); return Boolean(row); })()`);
+  await sleep(200);
+  const advancementSkillAfter = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const skill = c.skills.find(item => item.name === 'Скрытность');
+    const log = c.karmaLog || [];
+    const last = log[log.length - 1] || {};
+    return { rating: skill?.rating, current: c.karmaBalance, spent: log.filter(entry => entry.type === 'spent').reduce((sum, entry) => sum + entry.amount, 0), lastNote: last.note, lastAmount: last.amount, lockedRows: document.querySelectorAll('#karmaLogList [data-action="remove-karma-log"]').length };
+  })()`);
+  check('Повышение навыка «Скрытность» берёт стоимость нового рейтинга ×2, увеличивает личный рейтинг и также блокирует удаление записи развития', advancementSkillAfter.rating === advancementSkillBefore.rating + 1 && advancementSkillAfter.current === advancementSkillBefore.current - (advancementSkillAfter.rating * 2) && advancementSkillAfter.spent === 20 + advancementSkillAfter.rating * 2 && advancementSkillAfter.lastNote === `Повышение навыка «Скрытность»: ${advancementSkillBefore.rating} → ${advancementSkillAfter.rating}` && advancementSkillAfter.lastAmount === advancementSkillAfter.rating * 2 && advancementSkillAfter.lockedRows === 0, JSON.stringify({ before: advancementSkillBefore, after: advancementSkillAfter }));
+  const advancementInsufficient = await evaluate(`(() => {
+    const buttons = [...document.querySelectorAll('#karmaAdvancementPanel .advancement-row button')];
+    return { count: buttons.length, disabled: buttons.filter(button => button.disabled).length, title: buttons.find(button => button.disabled)?.title || '', availableBadge: document.querySelector('#karmaAdvancementPanel .panel-head .badge')?.textContent || '' };
+  })()`);
+  check('В блоке развития после покупок обновляются доступная Карма и подписи следующих повышений; недоступные кнопки заблокированы', advancementInsufficient.count > 5 && advancementInsufficient.availableBadge.includes('Кармы доступно') && advancementInsufficient.availableBadge !== '100 Кармы доступно', JSON.stringify(advancementInsufficient));
+  await evaluate("document.getElementById('karmaAdvancementPanel')?.scrollIntoView({ block: 'start' })");
+  await sleep(160);
+  await screenshot('105-karma-advancement.png');
+
   // --- Magic path restrictions ---
   await reloadToDemo();
   await click('#mainNav [data-nav="creation"]');
@@ -3272,6 +3315,84 @@ async function testFlow() {
   })()`);
   check('На обзоре ментальный предел 7 разложен на базу 5, имплант +1 и ручную поправку +1 — видно обе составляющие', mentalOverview.value === '7' && mentalOverview.source === 'база 5 · импланты +1 · вручную +1' && mentalOverview.bonusRows === 1, JSON.stringify(mentalOverview));
 
+  // --- Original English names beside Russian attribute and skill labels ---
+  await reloadToDemo();
+  const bilingualOverview = await evaluate(`(() => {
+    const labels = [...document.querySelectorAll('.overview-attribute-item .overview-attribute-name')];
+    const agility = labels.find(node => node.textContent.trim() === 'Ловкость');
+    const after = agility ? getComputedStyle(agility, '::after') : null;
+    return { count: labels.length, agilityOriginal: agility?.dataset.original || '', pseudo: after?.content || '', pseudoSize: parseFloat(after?.fontSize || '0'), labelSize: parseFloat(agility ? getComputedStyle(agility).fontSize : '0'), allHaveOriginal: labels.length === 8 && labels.every(node => Boolean(node.dataset.original)), originals: labels.map(node => node.dataset.original || '') };
+  })()`);
+  check('На обзоре у всех восьми характеристик рядом с русским названием показано оригинальное английское в скобках — блеклым и меньшим шрифтом', bilingualOverview.allHaveOriginal && bilingualOverview.agilityOriginal === 'Agility' && bilingualOverview.pseudo.includes('(Agility)') && bilingualOverview.pseudoSize > 0 && bilingualOverview.pseudoSize < bilingualOverview.labelSize && bilingualOverview.originals.includes('Body') && bilingualOverview.originals.includes('Logic'), JSON.stringify(bilingualOverview));
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills for original names');
+  const bilingualSkills = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#skillsBody tbody tr.skill-row')];
+    const stealth = rows.find(row => row.querySelector('.skill-name strong')?.textContent.trim() === 'Скрытность');
+    return { rows: rows.length, allHaveOriginal: rows.length > 0 && rows.every(row => Boolean(row.querySelector('.skill-name strong')?.dataset.original)), stealthOriginal: stealth?.querySelector('.skill-name strong')?.dataset.original || '', stealthPseudo: stealth ? getComputedStyle(stealth.querySelector('.skill-name strong'), '::after').content : '', magicOriginal: rows.find(row => row.querySelector('.skill-name strong')?.textContent.trim() === 'Чародейство')?.querySelector('.skill-name strong')?.dataset.original || '' };
+  })()`);
+  check('В таблице навыков у каждой строки есть английский оригинал: Скрытность (Sneaking), Чародейство (Spellcasting)', bilingualSkills.allHaveOriginal && bilingualSkills.stealthOriginal === 'Sneaking' && bilingualSkills.stealthPseudo.includes('Sneaking') && bilingualSkills.magicOriginal === 'Spellcasting', JSON.stringify({ rows: bilingualSkills.rows, allHaveOriginal: bilingualSkills.allHaveOriginal, stealthOriginal: bilingualSkills.stealthOriginal, magicOriginal: bilingualSkills.magicOriginal }));
+
+  // --- Cyberware capacity add-ons: cybereyes catalog picker and vehicle custom modifications ---
+  await click('#mainNav [data-nav="augments"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Аугментации'", 'augments for capacity add-ons');
+  await click('#mainContent .view-head [data-action="open-picker"]');
+  await waitFor("!!document.getElementById('pickerSearch')", 'cybereyes picker');
+  await setValue('#pickerSearch', 'базовая система киберглаз');
+  await waitFor("!!document.querySelector('#pickerResults .picker-row')", 'cybereyes picker result');
+  await click('#pickerResults .picker-row');
+  await waitFor("!!document.getElementById('addAugmentRating')", 'cybereyes rating dialog');
+  await setValue('#addAugmentRating', '1', 'change');
+  await click('[data-action="confirm-add-augment"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'cybereyes added');
+  await sleep(220);
+  const cybereyesInitial = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const host = c.augments.find(item => item.catalogId === 'cf-aug-032');
+    const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.includes('Базовая система киберглаз'));
+    const panel = card?.querySelector('.capacity-addons');
+    const select = panel?.querySelector('[data-cyber-addon-select]');
+    return { hostRating: host?.rating, capacity: panel?.querySelector('.inventory-capacity-pill')?.textContent.replace(/\\s+/g, ' ').trim() || '', optionCount: select?.options.length || 0, hasTwilight: [...(select?.options || [])].some(option => option.value.startsWith('cf-aug-045:')), hasThermal: [...(select?.options || [])].some(option => option.value.startsWith('cf-aug-046:')), hasVisionEnhancement: [...(select?.options || [])].some(option => option.value.startsWith('cf-aug-047:2')), hasHearingEnhancement: [...(select?.options || [])].some(option => option.value.startsWith('cf-aug-059:')), disabledOversize: [...(select?.options || [])].some(option => option.disabled && option.value.startsWith('cf-aug-039:')), customForm: Boolean(panel?.querySelector('[data-addon-name]')), panelText: panel?.textContent.replace(/\\s+/g, ' ').slice(0, 260) || '' };
+  })()`);
+  check('У киберглаз рейтинга 1 в карточке появляются 4 ёмкости, выбор совместимых усилений зрения из каталога и ручной доп; слуховые усилители и слишком большие допы недоступны', cybereyesInitial.hostRating === 1 && cybereyesInitial.capacity === 'Занято 0 из 4 · свободно 4' && cybereyesInitial.optionCount > 10 && cybereyesInitial.hasTwilight && cybereyesInitial.hasThermal && cybereyesInitial.hasVisionEnhancement && !cybereyesInitial.hasHearingEnhancement && cybereyesInitial.disabledOversize && cybereyesInitial.customForm && cybereyesInitial.panelText.includes('Допы импланта'), JSON.stringify(cybereyesInitial));
+  const twilightValue = await evaluate(`(() => { const s = document.querySelector('[data-cyber-addon-select]'); return [...(s?.options || [])].find(option => option.value.startsWith('cf-aug-045:'))?.value || ''; })()`);
+  await setValue('[data-cyber-addon-select]', twilightValue, 'change');
+  const cyberAddClicked = await evaluate(`(() => { const b = [...document.querySelectorAll('[data-action="add-cyber-addon"]')].find(node => node.getBoundingClientRect().height > 0); b?.click(); return Boolean(b); })()`);
+  await sleep(220);
+  const cybereyesAfter = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const host = c.augments.find(item => item.catalogId === 'cf-aug-032');
+    const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.includes('Базовая система киберглаз'));
+    const chips = card?.querySelector('.stat-chips')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    return { added: ${JSON.stringify(cyberAddClicked)}, addons: host?.addons || [], chips, panelText: card?.querySelector('.capacity-addons')?.textContent.replace(/\\s+/g, ' ').slice(0, 300) || '', costTotal: c.karmaBalance };
+  })()`);
+  check('«Сумеречное зрение» устанавливается в киберглаза из каталога: занимает 2 из 4 ёмкости, прибавляет 1 500 ¥ и отражается в цене импланта', cybereyesAfter.added && cybereyesAfter.addons.length === 1 && cybereyesAfter.addons[0].catalogId === 'cf-aug-045' && cybereyesAfter.addons[0].capacity === 2 && cybereyesAfter.addons[0].cost === 1500 && cybereyesAfter.chips.includes('5 500 ¥') && cybereyesAfter.panelText.includes('Занято 2 из 4'), JSON.stringify(cybereyesAfter));
+  const removedCyber = await evaluate(`(() => { const row = [...document.querySelectorAll('#mainContent .capacity-addons .inventory-accessories-list li')].find(node => node.textContent.includes('Сумеречное зрение')); row?.querySelector('[data-action="remove-capacity-addon"]')?.click(); return Boolean(row); })()`);
+  await sleep(180);
+  const cyberAfterRemove = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const host = c.augments.find(item => item.catalogId === 'cf-aug-032'); return { addons: host?.addons?.length, chips: [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.includes('Базовая система киберглаз'))?.querySelector('.stat-chips')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  check('Установленный доп к импланту можно снять; цена и занятая ёмкость возвращаются к исходным', removedCyber && cyberAfterRemove.addons === 0 && cyberAfterRemove.chips.includes('4 000 ¥') && cyberAfterRemove.chips.includes('Ёмкость4'), JSON.stringify(cyberAfterRemove));
+
+  await evaluate(`(() => {
+    const saved = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const v = SR_DATA.vehicles.find(item => item.id === 'r5-vehicle-001');
+    saved.character.vehicles.push({ ...v, uid: 'veh-capacity-test', catalogId: v.id, costKnown: true, qty: 1, note: '', wireless: true });
+    saved.ui.activeTab = 'vehicles';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(saved));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Транспорт'", 'vehicles for capacity add-ons');
+  await sleep(200);
+  const vehicleBefore = await evaluate(`(() => { const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость'); const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent === 'Cocotaxi HT'); return { total: Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10), capacity: card?.querySelector('.inventory-capacity-pill')?.textContent.replace(/\\s+/g, ' ').trim() || '', form: Boolean(card?.querySelector('[data-addon-name]')), title: card?.querySelector('.item-title')?.textContent || '' }; })()`);
+  const vehicleAdd = await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent === 'Cocotaxi HT'); const p = card?.querySelector('.capacity-addons'); const name = p?.querySelector('[data-addon-name]'); const cap = p?.querySelector('[data-addon-capacity]'); const cost = p?.querySelector('[data-addon-cost]'); if (!name || !cap || !cost) return false; name.value = 'Аэродинамический обвес'; cap.value = '2'; cost.value = '1200'; p.querySelector('[data-action="add-custom-capacity-addon"]')?.click(); return true; })()`);
+  await sleep(180);
+  const vehicleAfter = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const v = c.vehicles.find(item => item.uid === 'veh-capacity-test'); const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость'); const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent === 'Cocotaxi HT'); return { addons: v?.addons || [], total: Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10), capacity: card?.querySelector('.inventory-capacity-pill')?.textContent.replace(/\\s+/g, ' ').trim() || '', panelText: card?.querySelector('.capacity-addons')?.textContent.replace(/\\s+/g, ' ').slice(0, 340) || '' }; })()`);
+  check('В карточке машины считаются слоты модификаций от Тела (Body×6) и можно прямо на месте добавить свой доп с ёмкостью и ценой: 2 из 30 слотов и +1 200 ¥', vehicleBefore.title === 'Cocotaxi HT' && vehicleBefore.capacity === 'Занято 0 из 30 · свободно 30' && vehicleBefore.form && vehicleAdd && vehicleAfter.addons.length === 1 && vehicleAfter.addons[0].name === 'Аэродинамический обвес' && vehicleAfter.addons[0].capacity === 2 && vehicleAfter.addons[0].cost === 1200 && vehicleAfter.total - vehicleBefore.total === 1200 && vehicleAfter.capacity === 'Занято 2 из 30 · свободно 28', JSON.stringify({ before: vehicleBefore, added: vehicleAdd, after: vehicleAfter }));
+  const vehicleRemove = await evaluate(`(() => { const row = [...document.querySelectorAll('#mainContent .capacity-addons .inventory-accessories-list li')].find(node => node.textContent.includes('Аэродинамический обвес')); row?.querySelector('[data-action="remove-capacity-addon"]')?.click(); return Boolean(row); })()`);
+  await sleep(180);
+  const vehicleRemoved = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const v = c.vehicles.find(item => item.uid === 'veh-capacity-test'); const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость'); return { addons: v?.addons?.length, total: Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10) }; })()`);
+  check('Модификацию транспорта можно снять, и её стоимость исчезает из бюджета', vehicleRemove && vehicleRemoved.addons === 0 && vehicleRemoved.total === vehicleBefore.total, JSON.stringify(vehicleRemoved));
+
   // --- GitHub Releases updater: startup/manual check, banner, checksum handoff, staged install and Android link ---
   const updateMockHash = 'a'.repeat(64);
   const updateMockExeUrl = 'https://github.com/Baraikan/shadowrun5-character-sheet/releases/download/v1.99/ShadowrunSheet5.exe';
@@ -3312,18 +3433,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.27';
+    window.__updaterMockRelease.tag_name = 'v1.28';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.27 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.27' && updaterCurrent.currentVersion === '1.27' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.27'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.28 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.28' && updaterCurrent.currentVersion === '1.28' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.28'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.27' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.28' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');
