@@ -9744,3 +9744,238 @@ textarea::placeholder {
     margin-left: 0;
   }
 }
+
+/* Limits breakdown and external optical/audio devices with attachable enhancements. */
+.limit-source {
+  display: block;
+  margin-top: 5px;
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.optics-howto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 15px;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.optics-howto span {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.optics-device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.optics-device-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  background: rgba(var(--inset-rgb), 0.25);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.optics-device-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.optics-device-head > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.optics-device-head strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.optics-device-price {
+  flex: none;
+  color: var(--acid);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.optics-device-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.optics-device-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.optics-device-controls .mini-field {
+  flex: 0 0 auto;
+}
+
+.optics-device-rate {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.inventory-row.is-optics-host {
+  padding: 11px 12px;
+  background:
+    linear-gradient(135deg, rgba(var(--accent-rgb), 0.045), transparent 60%),
+    rgba(var(--inset-rgb), 0.25);
+  border-color: rgba(var(--accent-rgb), 0.28);
+}
+
+.inventory-row-fields.optics-host-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.optics-host-fields .mini-field {
+  flex: 0 0 auto;
+}
+
+.optics-host-fields .note-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.inventory-host-cost {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  min-height: 48px;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.inventory-host-cost strong {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inventory-accessories {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.inventory-accessories-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.inventory-accessories-head strong {
+  font-size: 12px;
+}
+
+.inventory-capacity-pill {
+  padding: 3px 7px;
+  color: var(--muted);
+  background: rgba(var(--wash-rgb), 0.035);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.inventory-capacity-pill.is-full {
+  color: var(--acid);
+  background: rgba(var(--accent-rgb), 0.06);
+  border-color: rgba(var(--accent-rgb), 0.3);
+}
+
+.inventory-accessories-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inventory-accessories-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 7px;
+  background: rgba(var(--wash-rgb), 0.025);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.inventory-accessories-list li > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.inventory-accessories-list strong {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.inventory-accessories-list small {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.inventory-accessory-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.inventory-accessory-add .mini-field {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.inventory-accessory-add .mini-field .input {
+  width: 100%;
+  min-width: 0;
+}
+
+@media screen and (max-width: 760px) {
+  .optics-device-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .optics-howto {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
