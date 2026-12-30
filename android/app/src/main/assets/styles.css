@@ -9321,7 +9321,7 @@ textarea::placeholder {
 
   .auto-bonus-row {
     display: flex;
-    flex: 1 0 100%;
+    flex: 0 0 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: 5px;
@@ -10109,4 +10109,164 @@ textarea::placeholder {
   .advancement-columns {
     grid-template-columns: 1fr;
   }
+}
+
+/* Optics & audio: device catalog lives in a compact collapsible spoiler. */
+.optics-device-details {
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.optics-device-details > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  color: var(--text);
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.optics-device-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.optics-device-details > summary::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid var(--acid);
+  border-bottom: 1.6px solid var(--acid);
+  content: "";
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+.optics-device-details[open] > summary::before {
+  transform: rotate(45deg) translateY(-2px);
+}
+
+.optics-device-details > summary:hover strong {
+  color: var(--acid);
+}
+
+.optics-device-summary-hint {
+  color: var(--dim);
+  font-family: var(--body);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.optics-device-details > #opticsCatalogHost {
+  margin-top: 12px;
+}
+
+/* Compact inventory rows: only name, quantity/rating/capacity stay visible; details live in a spoiler. */
+.inventory-row.is-compact {
+  padding: 6px 9px;
+}
+
+.inventory-row-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.inventory-compact-title {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.inventory-compact-title strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.inventory-compact-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-left: auto;
+}
+
+.inventory-compact-fields .mini-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  color: var(--dim);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.inventory-compact-fields .mini-field .input {
+  width: 58px;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.inventory-row-more {
+  margin-top: 4px;
+}
+
+.inventory-row-more > summary {
+  width: fit-content;
+  color: var(--dim);
+  font-size: 10.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.inventory-row-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inventory-row-more > summary::before {
+  display: inline-block;
+  width: 10px;
+  color: var(--acid);
+  content: "+";
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.inventory-row-more[open] > summary::before {
+  content: "−";
+}
+
+.inventory-row-more > summary:hover {
+  color: var(--text);
+}
+
+.inventory-row-more-body {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.inventory-row-extra-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.inventory-row-extra-fields .mini-field {
+  flex: 0 0 auto;
+}
+
+.inventory-row-extra-fields .note-input {
+  flex: 1 1 180px;
+  min-width: 0;
 }

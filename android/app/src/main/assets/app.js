@@ -9,7 +9,7 @@
     return;
   }
 
-  const APP_VERSION = '1.28';
+  const APP_VERSION = '1.29';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
@@ -8206,17 +8206,27 @@
     const baseCost = inventoryEntryBaseCost(entry);
     const accessoriesCost = inventoryEntryAccessoryCost(entry);
     const totalCost = baseCost + accessoriesCost;
-    return `<div class="inventory-row is-optics-host" data-inventory-host="${esc(entry.uid)}">
-      <div class="inventory-row-head"><div><strong>${esc(title)}</strong><span class="badge" style="margin-left:6px">${esc(gearAccessoryKindLabel(host.kind))}</span></div><div class="inventory-row-actions">${wirelessControlHtml(entry, 'inventory')}<button class="icon-btn is-danger" type="button" data-action="remove-inventory-item" data-uid="${esc(entry.uid)}" aria-label="Убрать ${esc(title)}" title="Убрать">${icon('trash')}</button></div></div>
-      ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
-      <div class="inventory-row-fields optics-host-fields">
-        <label class="mini-field">Ёмкость устройства<select class="input" data-inventory-capacity="${esc(entry.uid)}" aria-label="Ёмкость устройства ${esc(title)}">${Array.from({ length: Math.max(1, host.maxCapacity - host.minCapacity + 1) }, (_unused, index) => host.minCapacity + index).map(value => `<option value="${value}"${value === capacity ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
-        <span class="inventory-host-cost"><small>Цена устройства</small><strong>${fmtMoney(baseCost)}</strong></span>
-        <span class="inventory-host-cost"><small>Итого с комплектующими</small><strong>${fmtMoney(totalCost)}</strong></span>
-        <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: модель, цвет, где лежит…" aria-label="Заметка к ${esc(title)}">
+    return `<div class="inventory-row is-optics-host is-compact" data-inventory-host="${esc(entry.uid)}">
+      <div class="inventory-row-compact">
+        <div class="inventory-compact-title"><strong>${esc(title)}</strong></div>
+        <div class="inventory-compact-fields">
+          <label class="mini-field inventory-inline-field">Ёмкость<select class="input" data-inventory-capacity="${esc(entry.uid)}" aria-label="Ёмкость устройства ${esc(title)}">${Array.from({ length: Math.max(1, host.maxCapacity - host.minCapacity + 1) }, (_unused, index) => host.minCapacity + index).map(value => `<option value="${value}"${value === capacity ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
+        </div>
       </div>
-      ${inventoryAccessoryPanelHtml(entry)}
-      ${wirelessNoteHtml(entry)}
+      <details class="inventory-row-more">
+        <summary>Подробнее</summary>
+        <div class="inventory-row-more-body">
+          <div class="inventory-row-head"><div><span class="badge">${esc(gearAccessoryKindLabel(host.kind))}</span></div><div class="inventory-row-actions">${wirelessControlHtml(entry, 'inventory')}<button class="icon-btn is-danger" type="button" data-action="remove-inventory-item" data-uid="${esc(entry.uid)}" aria-label="Убрать ${esc(title)}" title="Убрать">${icon('trash')}</button></div></div>
+          ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
+          <div class="inventory-row-fields optics-host-fields">
+            <span class="inventory-host-cost"><small>Цена устройства</small><strong>${fmtMoney(baseCost)}</strong></span>
+            <span class="inventory-host-cost"><small>Итого с комплектующими</small><strong>${fmtMoney(totalCost)}</strong></span>
+            <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: модель, цвет, где лежит…" aria-label="Заметка к ${esc(title)}">
+          </div>
+          ${inventoryAccessoryPanelHtml(entry)}
+          ${wirelessNoteHtml(entry)}
+        </div>
+      </details>
     </div>`;
   }
 
@@ -8229,16 +8239,26 @@
     const ratingControl = rated
       ? `<label class="mini-field">Рейтинг<select class="input" data-inventory-rating="${esc(entry.uid)}" aria-label="Рейтинг ${esc(entry.name)}">${Array.from({ length: Math.max(1, ratingMax) }, (_unused, index) => `<option value="${index + 1}"${index + 1 === num(entry.rating, 1) ? ' selected' : ''}>${index + 1}</option>`).join('')}</select></label>`
       : '';
-    return `<div class="inventory-row">
-      <div class="inventory-row-head"><div><strong>${esc(entry.name)}</strong>${entry.group ? `<span class="badge" style="margin-left:6px">${esc(entry.group)}</span>` : ''}</div><div class="inventory-row-actions">${wirelessControlHtml(entry, 'inventory')}<button class="icon-btn is-danger" type="button" data-action="remove-inventory-item" data-uid="${esc(entry.uid)}" aria-label="Убрать ${esc(entry.name)}" title="Убрать">${icon('trash')}</button></div></div>
-      ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
-      <div class="inventory-row-fields">
-        ${ratingControl}
-        <label class="mini-field">Кол-во<input class="input" type="number" min="1" step="1" data-inventory-field="qty" data-uid="${esc(entry.uid)}" value="${esc(entry.qty)}"></label>
-        <label class="mini-field">Цена за ед.<input class="input" type="number" min="0" step="1" data-inventory-field="cost" data-uid="${esc(entry.uid)}" value="${esc(entry.cost)}"></label>
-        <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: где лежит, остаток…" aria-label="Заметка к ${esc(entry.name)}">
+    return `<div class="inventory-row is-compact">
+      <div class="inventory-row-compact">
+        <div class="inventory-compact-title"><strong>${esc(entry.name)}</strong></div>
+        <div class="inventory-compact-fields">
+          ${ratingControl}
+          <label class="mini-field inventory-inline-field">Кол-во<input class="input" type="number" min="1" step="1" data-inventory-field="qty" data-uid="${esc(entry.uid)}" value="${esc(entry.qty)}"></label>
+        </div>
       </div>
-      ${wirelessNoteHtml(entry)}
+      <details class="inventory-row-more">
+        <summary>Подробнее</summary>
+        <div class="inventory-row-more-body">
+          <div class="inventory-row-head"><div>${entry.group ? `<span class="badge">${esc(entry.group)}</span>` : ''}</div><div class="inventory-row-actions">${wirelessControlHtml(entry, 'inventory')}<button class="icon-btn is-danger" type="button" data-action="remove-inventory-item" data-uid="${esc(entry.uid)}" aria-label="Убрать ${esc(entry.name)}" title="Убрать">${icon('trash')}</button></div></div>
+          ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
+          <div class="inventory-row-fields inventory-row-extra-fields">
+            <label class="mini-field">Цена за ед.<input class="input" type="number" min="0" step="1" data-inventory-field="cost" data-uid="${esc(entry.uid)}" value="${esc(entry.cost)}"></label>
+            <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: где лежит, остаток…" aria-label="Заметка к ${esc(entry.name)}">
+          </div>
+          ${wirelessNoteHtml(entry)}
+        </div>
+      </details>
     </div>`;
   }
 
@@ -8283,11 +8303,13 @@
         <div><h2>Оптика и аудио <span class="badge">${entries.length}</span></h2><p>Очки, линзы, гоглы, гарнитура и микрофоны — это устройства с ёмкостью. Купите устройство нужной ёмкости, затем установите в него совместимые усилители зрения или слуха. Стоимость устройства — ёмкость × цена за единицу; усилители добавляют свою стоимость и занимают ёмкость.</p></div>
       </div>
       <div class="panel-body">
-        <div class="optics-howto"><span><strong>1.</strong> Выберите устройство и ёмкость ниже.</span><span><strong>2.</strong> Нажмите «Добавить устройство».</span><span><strong>3.</strong> В его карточке установите комплектующие из списка «Усилитель».</span></div>
+        <div class="optics-howto"><span><strong>1.</strong> Раскройте спойлер «Добавить устройство» и выберите вещь с нужной ёмкостью.</span><span><strong>2.</strong> Нажмите «Добавить устройство».</span><span><strong>3.</strong> В его карточке установите комплектующие из списка «Усилитель».</span></div>
         <div class="save-note" id="opticsInventorySummary" style="margin:9px 0">${esc(inventorySummaryHtml(entries))}</div>
         <div class="inventory-list" id="opticsOwnedList">${opticsOwnedHtml(entries)}</div>
-        <h3 class="section-subtitle">Добавить устройство</h3>
-        <div id="opticsCatalogHost">${opticsCatalogHtml()}</div>
+        <details class="optics-device-details">
+          <summary><strong>Добавить устройство</strong><span class="badge">${Object.keys(GEAR_ACCESSORIES.hosts || {}).length}</span><span class="optics-device-summary-hint">Очки, линзы, гоглы, гарнитура, микрофоны</span></summary>
+          <div id="opticsCatalogHost">${opticsCatalogHtml()}</div>
+        </details>
       </div>
     </section>`;
   }
