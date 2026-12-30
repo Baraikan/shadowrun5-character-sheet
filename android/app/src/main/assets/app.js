@@ -9,7 +9,7 @@
     return;
   }
 
-  const APP_VERSION = '1.27';
+  const APP_VERSION = '1.28';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
@@ -23,6 +23,51 @@
     body: 'BODY', agility: 'AGILITY', reaction: 'REACTION', strength: 'STRENGTH',
     willpower: 'WILLPOWER', logic: 'LOGIC', intuition: 'INTUITION', charisma: 'CHARISMA',
   };
+  const ATTR_ORIGINAL = {
+    body: 'Body', agility: 'Agility', reaction: 'Reaction', strength: 'Strength',
+    willpower: 'Willpower', logic: 'Logic', intuition: 'Intuition', charisma: 'Charisma',
+  };
+  const SKILL_ORIGINAL_NAMES = Object.fromEntries([
+    ['Стрельба из лука', 'Archery'], ['Искусство Побега', 'Escape Artist'], ['Гимнастика', 'Gymnastics'],
+    ['Ловкость Рук', 'Palming'], ['Метательное Оружие', 'Throwing Weapons'], ['Скрытность', 'Sneaking'],
+    ['Безоружный Бой', 'Unarmed Combat'], ['Экзотическое Рукопашное Оружие (конкретное)', 'Exotic Melee Weapon (specific)'],
+    ['Экзотическое Стрелковое Оружие (конкретное)', 'Exotic Ranged Weapon (specific)'], ['Автоматы', 'Automatics'],
+    ['Дубинки', 'Clubs'], ['Клинки', 'Blades'], ['Артиллерия', 'Artillery'], ['Тяжёлое Оружие', 'Heavy Weapons'],
+    ['Длинноствольное Оружие', 'Longarms'], ['Пистолеты', 'Pistols'], ['Замочник', 'Lockpicking'],
+    ['Ныряние', 'Diving'], ['Свободное Падение', 'Free-Fall'], ['Пилотирование Аэрокосмических', 'Pilot Aerospace'],
+    ['Пилотирование Шагателей', 'Pilot Walker'], ['Пилотирование Наземных Машин', 'Pilot Ground Craft'],
+    ['Пилотирование Воздушных Судов', 'Pilot Aircraft'], ['Пилотирование Экзотических (конкретное)', 'Pilot Exotic Vehicle (specific)'],
+    ['Пилотирование Водных', 'Pilot Watercraft'], ['Бег', 'Running'], ['Плавание', 'Swimming'],
+    ['Обращение с Животными', 'Animal Handling'], ['Выступление', 'Performance'], ['Запугивание', 'Intimidation'],
+    ['Имитация', 'Impersonation'], ['Лидерство', 'Leadership'], ['Обман', 'Con'], ['Переговоры', 'Negotiation'],
+    ['Преподавание', 'Instruction'], ['Этикет', 'Etiquette'], ['Умелец', 'Artisan'], ['Маскировка', 'Disguise'],
+    ['Язык (конкретный)', 'Language (specific)'], ['Проницательность', 'Perception'], ['Чувствование', 'Assensing'],
+    ['Занимательное Знание', 'Interest Knowledge'], ['Навигация', 'Navigation'], ['Уличное Знание', 'Street Knowledge'],
+    ['Выслеживание', 'Tracking'], ['Аэромеханика', 'Aeronautics Mechanic'], ['Оружейник', 'Armorer'],
+    ['Биотехнология', 'Biotech'], ['Компьютеры', 'Computer'], ['Кибербой', 'Cybercombat'],
+    ['Радиоэлектронная Война', 'Electronic Warfare'], ['Промышленная Механика', 'Industrial Mechanic'],
+    ['Железо', 'Hardware'], ['Морская Механика', 'Nautical Mechanic'], ['Софт', 'Software'],
+    ['Академическое Знание', 'Academic Knowledge'], ['Аркана', 'Arcana'], ['Автомеханика', 'Automotive Mechanic'],
+    ['Химия', 'Chemistry'], ['Кибертехнология', 'Cybertechnology'], ['Подрыв', 'Demolitions'],
+    ['Первая Помощь', 'First Aid'], ['Хакинг', 'Hacking'], ['Медицина', 'Medicine'],
+    ['Профессиональное Знание', 'Professional Knowledge'], ['Подделка', 'Forgery'], ['Астральный Бой', 'Astral Combat'],
+    ['Выживание', 'Survival'], ['Алхимия', 'Alchemy'], ['Изгнание', 'Banishing'], ['Связывание', 'Binding'],
+    ['Контрчародейство', 'Counterspelling'], ['Ритуальное Чародейство', 'Ritual Spellcasting'],
+    ['Чародейство', 'Spellcasting'], ['Призыв', 'Summoning'], ['Артефакторика', 'Artificing'],
+    ['Освобождение', 'Disenchanting'], ['Компиляция', 'Compiling'], ['Декомпиляция', 'Decompiling'],
+    ['Регистрация', 'Registering'],
+  ]);
+  const SKILL_GROUP_ORIGINAL_NAMES = {
+    'Притворство': 'Acting', 'Атлетика': 'Athletics', 'Ближний Бой': 'Close Combat',
+    'Призывание': 'Conjuring', 'Биотех': 'Biotech', 'Электроника': 'Electronics',
+    'Зачарование': 'Enchanting', 'Огнестрельное оружие': 'Firearms', 'Влияние': 'Influence',
+    'Природоведение': 'Outdoors', 'Незаметность': 'Stealth', 'Волшебство': 'Sorcery',
+    'Инженерия': 'Engineering', 'Взлом': 'Cracking', 'Поручение': 'Tasking',
+  };
+
+  function originalNameAttrs(original) {
+    return original ? ` data-original="${esc(original)}"` : '';
+  }
   const AUGMENT_KINDS = ['cyberware', 'bioware', 'nanoware', 'geneware', 'drug'];
   const KIND_LABELS = {
     weapon: 'Оружие', armor: 'Броня', cyberware: 'Кибервэр', bioware: 'Биовэр',
@@ -1737,6 +1782,112 @@
     return gearModCost(rule, rating);
   }
 
+  function cyberwareHostRule(catalogId) {
+    return catalogId && GEAR_ACCESSORIES.cyberwareHosts ? GEAR_ACCESSORIES.cyberwareHosts[catalogId] || null : null;
+  }
+
+  function parseCapacityNumber(value) {
+    const cleaned = String(value ?? '').replace(/[\[\]\s]/g, '').replace(',', '.');
+    return /^\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : null;
+  }
+
+  function augmentAddons(entry) {
+    return Array.isArray(entry?.addons) ? entry.addons : [];
+  }
+
+  function augmentAddonUsed(entry) {
+    return augmentAddons(entry).reduce((sum, addon) => sum + num(addon.capacity, 0), 0);
+  }
+
+  function augmentAddonTotalCost(entry) {
+    return augmentAddons(entry).reduce((sum, addon) => sum + num(addon.cost, 0), 0);
+  }
+
+  function augmentHostCapacity(entry) {
+    if (!entry) return 0;
+    const tier = Array.isArray(entry.ratingTiers) && num(entry.rating) > 0
+      ? entry.ratingTiers.find(candidate => num(candidate.rating) === num(entry.rating)) : null;
+    if (tier && parseCapacityNumber(tier.capacity) !== null) return parseCapacityNumber(tier.capacity);
+    if (num(entry.rating) > 0 && num(entry.capacityPerLevel, 0) > 0) return num(entry.rating) * num(entry.capacityPerLevel, 0);
+    return parseCapacityNumber(entry.capacityBase || entry.capacity) || 0;
+  }
+
+  function augmentCatalogModCapacity(item, rating = null) {
+    const level = rating === null || rating === undefined ? 1 : Math.max(1, int(rating, 1));
+    if (item.capacityMode === 'perLevel' && num(item.capacityPerLevel, 0) > 0) return num(item.capacityPerLevel, 0) * level;
+    return parseCapacityNumber(item.capacity) || 0;
+  }
+
+  function augmentCatalogModCost(item, rating = null) {
+    const level = rating === null || rating === undefined ? 1 : Math.max(1, int(rating, 1));
+    if (num(item.costPerLevel, 0) > 0 && (item.isRated || item.cost === null || item.cost === undefined)) return num(item.costPerLevel, 0) * level;
+    return item.cost === null || item.cost === undefined ? 0 : num(item.cost, 0);
+  }
+
+  function augmentCatalogModVariants(item) {
+    const ratings = item.isRated && num(item.ratingMax, 1) > 1 ? Array.from({ length: int(item.ratingMax, 1) }, (_unused, index) => index + 1) : [null];
+    return ratings.map(rating => ({ rating, capacity: augmentCatalogModCapacity(item, rating), cost: augmentCatalogModCost(item, rating) }))
+      .filter(variant => variant.capacity > 0 && variant.cost > 0);
+  }
+
+  function cyberwareAddonCandidates(entry) {
+    const host = cyberwareHostRule(entry?.catalogId);
+    if (!host) return [];
+    const groups = host.groups || [];
+    const found = [];
+    for (const item of (DATA.augments || [])) {
+      if (item.id === entry.catalogId || cyberwareHostRule(item.id) || !groups.includes(item.group || '')) continue;
+      if (/^ность(?:\s|\(|$)/i.test(item.name)) continue;
+      for (const variant of augmentCatalogModVariants(item)) {
+        found.push({ item, ...variant, label: `${item.name}${variant.rating ? ` · рейтинг ${variant.rating}` : ''} — ёмкость ${fmt(variant.capacity)}, ${fmtMoney(variant.cost)}` });
+      }
+    }
+    return found;
+  }
+
+  function vehicleCapacityInfo(entry) {
+    const body = (entry?.stats || []).find(stat => stat.label === 'Тело')?.value;
+    const match = String(body || '').match(/^\s*(\d+)\s*(?:\(\s*(\d+)\s*\))?/);
+    if (!match) return { label: 'Пункты модификаций', capacity: 0, note: '' };
+    if (entry?.kind === 'drone') {
+      return { label: 'Пункты модификаций', capacity: match[2] !== undefined ? num(match[2], 0) : num(match[1], 0), note: 'Дрон: свободные Пункты Модификаций по записи «Тело X(Y)» (Rigger 5.0, с. 132).' };
+    }
+    return { label: 'Слоты модификаций', capacity: num(match[1], 0) * 6, note: 'Машина: по Rigger 5.0 — по Body слотов в каждой из 6 категорий. Здесь ведётся общий счётчик слотов; категорию допа фиксируйте в заметке.' };
+  }
+
+  function vehicleModPoints(entry) {
+    return vehicleCapacityInfo(entry).capacity;
+  }
+
+  function vehicleAddons(entry) {
+    return Array.isArray(entry?.addons) ? entry.addons : [];
+  }
+
+  function vehicleAddonUsed(entry) {
+    return vehicleAddons(entry).reduce((sum, addon) => sum + num(addon.capacity, 0), 0);
+  }
+
+  function vehicleAddonTotalCost(entry) {
+    return vehicleAddons(entry).reduce((sum, addon) => sum + num(addon.cost, 0), 0);
+  }
+
+  function vehicleEffectiveUnitCost(entry) {
+    return num(entry?.cost, 0) + vehicleAddonTotalCost(entry);
+  }
+
+  function normalizeAttachedAddons(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(addon => addon && typeof addon === 'object').map(addon => ({
+      uid: addon.uid || uid('addon'),
+      catalogId: addon.catalogId || '',
+      name: String(addon.name || 'Доп').trim() || 'Доп',
+      rating: addon.rating === undefined ? null : addon.rating,
+      capacity: Math.max(0, num(addon.capacity, 0)),
+      cost: Math.max(0, num(addon.cost, 0)),
+      custom: Boolean(addon.custom || !addon.catalogId),
+    }));
+  }
+
   function inventoryEntryBaseCost(entry) {
     const host = gearHostRule(entry?.catalogId);
     return host ? gearHostCapacity(entry) * num(host.costPerCapacity, 0) : num(entry?.cost, 0);
@@ -1987,6 +2138,158 @@
     return summary;
   }
 
+  function spendAdvancementKarma(cost, note) {
+    const summary = karmaLedgerSummary(state.character);
+    if (cost <= 0 || cost > summary.current) {
+      showToast(`Недостаточно Кармы: нужно ${fmt(cost)}, сейчас ${fmt(summary.current)}`, 'error');
+      return false;
+    }
+    if (!Array.isArray(state.character.karmaLog)) state.character.karmaLog = [];
+    state.character.karmaLog.push({ uid: uid('karma'), type: 'spent', amount: cost, note, date: karmaTodayIso(), locked: true });
+    syncKarmaBalance();
+    return true;
+  }
+
+  function advancementRowHtml({ action, key, name, original = '', current, next, cost, disabled, detail = '' }) {
+    const blocked = Boolean(disabled);
+    return `<div class="advancement-row" data-advance-kind="${esc(action)}" data-advance-key="${esc(key)}">
+      <div class="advancement-name"><strong${originalNameAttrs(original)}>${esc(name)}</strong><small>${esc(detail || `рейтинг ${current} → ${next}`)}</small></div>
+      <button class="btn btn-sm" type="button" data-action="${esc(action)}" data-key="${esc(key)}"${blocked ? ' disabled' : ''} title="${blocked ? 'Недостаточно Кармы или достигнут максимум' : `Повысить за ${fmt(cost)} Кармы`}">+1 · ${fmt(cost)} Кармы</button>
+    </div>`;
+  }
+
+  function advancementPanelHtml() {
+    const ch = state.character;
+    const meta = currentMetatype();
+    const available = karmaLedgerSummary(ch).current;
+    const attrRows = ATTRS.map(attr => {
+      const current = num(ch.attributes[attr], 0);
+      const next = current + 1;
+      const max = num(meta.attrs[attr]?.max, 6);
+      const cost = next * 5;
+      const disabled = next > max || available < cost;
+      return advancementRowHtml({ action: 'advance-attribute', key: attr, name: ATTR_LABELS[attr], original: ATTR_ORIGINAL[attr], current, next, cost, disabled, detail: next > max ? `рейтинг ${current} · максимум ${max}` : `рейтинг ${current} → ${next}` });
+    }).join('');
+    const skillRows = ch.skills.length ? ch.skills.map(skill => {
+      const groupRating = skillGroupRatingFor(skill);
+      const current = Math.max(num(skill.rating, 0), groupRating);
+      const next = current + 1;
+      const cost = next * 2;
+      const disabled = current >= 13 || available < cost;
+      const group = skillGroupNamesFor(skill);
+      const source = groupRating > 0 ? `в группе ${groupRating} → ${next} · группа разобьётся` : `личный рейтинг ${current} → ${next}`;
+      return advancementRowHtml({ action: 'advance-skill', key: skill.uid, name: skill.name, original: SKILL_ORIGINAL_NAMES[skill.name] || '', current, next, cost, disabled, detail: source });
+    }).join('') : '<p class="save-note">Активных навыков пока нет — добавьте их на вкладке «Навыки».</p>';
+    const groupRows = (ch.skillGroups || []).length ? ch.skillGroups.map(group => {
+      const current = num(group.rating, 0);
+      const next = current + 1;
+      const cost = next * 5;
+      return advancementRowHtml({ action: 'advance-group', key: group.uid, name: group.name, original: SKILL_GROUP_ORIGINAL_NAMES[group.name] || '', current, next, cost, disabled: current >= 12 || available < cost });
+    }).join('') : '<p class="save-note">Групп умений пока нет.</p>';
+    const knowledgeRows = (ch.knowledge || []).length ? ch.knowledge.map(entry => {
+      const current = num(entry.rating, 0);
+      const next = current + 1;
+      const cost = next;
+      return advancementRowHtml({ action: 'advance-knowledge', key: entry.uid, name: entry.name, current, next, cost, disabled: current >= 13 || available < cost, detail: `${entry.kind === 'language' ? 'язык' : 'знание'} · рейтинг ${current} → ${next}` });
+    }).join('') : '<p class="save-note">Знаний и языков пока нет.</p>';
+    return `<section class="panel mt-16" id="karmaAdvancementPanel">
+      <div class="panel-head">
+        <div><h2>Развитие за Карму <span class="badge acid">${fmt(available)} Кармы доступно</span></h2><p>Повышение уже созданного персонажа по таблице развития: атрибут — <strong>новый рейтинг × 5</strong>, активный навык — <strong>новый рейтинг × 2</strong>, группа умений — <strong>новый рейтинг × 5</strong>, знание или язык — <strong>новый рейтинг × 1</strong>. Каждое нажатие повышает рейтинг на 1 и создаёт защищённую запись списания в журнале Кармы.</p></div>
+        <button class="btn btn-sm" type="button" data-jump="karma-ledger">К журналу Кармы</button>
+      </div>
+      <div class="panel-body">
+        <div class="advancement-columns">
+          <section class="advancement-group"><h3>Атрибуты</h3><div class="advancement-list">${attrRows}</div></section>
+          <section class="advancement-group"><h3>Активные навыки</h3><div class="advancement-list">${skillRows}</div></section>
+          <section class="advancement-group"><h3>Группы умений</h3><div class="advancement-list">${groupRows}</div></section>
+          <section class="advancement-group"><h3>Знания и языки</h3><div class="advancement-list">${knowledgeRows}</div></section>
+        </div>
+        <p class="save-note">Лимиты обучения за один период простоя: атрибут можно поднять не более чем на 2, активный навык, знание или язык — не более чем на 3, группу умений — только на 1. Повышение выше лимита согласуйте с Мастером и проводите в следующий простой.</p>
+      </div>
+    </section>`;
+  }
+
+  function advanceAttributeWithKarma(attr) {
+    const ch = state.character;
+    const meta = currentMetatype();
+    if (!ATTRS.includes(attr)) return;
+    const current = num(ch.attributes[attr], 0);
+    const next = current + 1;
+    const max = num(meta.attrs[attr]?.max, 6);
+    const cost = next * 5;
+    if (next > max) {
+      showToast(`${ATTR_LABELS[attr]}: достигнут расовый максимум ${max}`, 'error');
+      return;
+    }
+    if (!spendAdvancementKarma(cost, `Повышение атрибута «${ATTR_LABELS[attr]}»: ${current} → ${next}`)) return;
+    ch.attributes[attr] = next;
+    saveState();
+    renderView(true);
+    showToast(`${ATTR_LABELS[attr]}: ${current} → ${next} · списано ${cost} Кармы`, 'success');
+  }
+
+  function advanceSkillWithKarma(uidValue) {
+    const ch = state.character;
+    const skill = (ch.skills || []).find(entry => entry.uid === uidValue);
+    if (!skill) return;
+    const containingGroups = (ch.skillGroups || []).filter(group => (group.skills || []).some(name => norm(name) === norm(skill.name)) && num(group.rating, 0) > 0);
+    const groupRating = containingGroups.reduce((best, group) => Math.max(best, num(group.rating, 0)), 0);
+    const current = Math.max(num(skill.rating, 0), groupRating);
+    const next = current + 1;
+    const cost = next * 2;
+    if (current >= 13) {
+      showToast('Достигнут максимальный рейтинг навыка в таблице развития', 'error');
+      return;
+    }
+    if (!spendAdvancementKarma(cost, `Повышение навыка «${skill.name}»: ${current} → ${next}${containingGroups.length ? ' (разбиение группы)' : ''}`)) return;
+    if (containingGroups.length) {
+      const memberNames = new Set(containingGroups.flatMap(group => group.skills || []));
+      for (const name of memberNames) {
+        const member = (ch.skills || []).find(entry => norm(entry.name) === norm(name));
+        if (member) member.rating = Math.max(num(member.rating, 0), groupRating);
+      }
+      ch.skillGroups = (ch.skillGroups || []).filter(group => !containingGroups.includes(group));
+    }
+    skill.rating = next;
+    saveState();
+    renderView(true);
+    showToast(`${skill.name}: ${current} → ${next}${containingGroups.length ? ' · группа разбита на отдельные навыки' : ''} · списано ${cost} Кармы`, 'success', 4600);
+  }
+
+  function advanceSkillGroupWithKarma(uidValue) {
+    const group = (state.character.skillGroups || []).find(entry => entry.uid === uidValue);
+    if (!group) return;
+    const current = num(group.rating, 0);
+    const next = current + 1;
+    const cost = next * 5;
+    if (current >= 12) {
+      showToast('Достигнут максимальный рейтинг группы в таблице развития', 'error');
+      return;
+    }
+    if (!spendAdvancementKarma(cost, `Повышение группы «${group.name}»: ${current} → ${next}`)) return;
+    group.rating = next;
+    saveState();
+    renderView(true);
+    showToast(`${group.name}: ${current} → ${next} · списано ${cost} Кармы`, 'success');
+  }
+
+  function advanceKnowledgeWithKarma(uidValue) {
+    const entry = (state.character.knowledge || []).find(item => item.uid === uidValue);
+    if (!entry) return;
+    const current = num(entry.rating, 0);
+    const next = current + 1;
+    const cost = next;
+    if (current >= 13) {
+      showToast('Достигнут максимальный рейтинг в таблице развития', 'error');
+      return;
+    }
+    if (!spendAdvancementKarma(cost, `Повышение «${entry.name}»: ${current} → ${next}`)) return;
+    entry.rating = next;
+    saveState();
+    renderView(true);
+    showToast(`${entry.name}: ${current} → ${next} · списано ${cost} Кармы`, 'success');
+  }
+
   function setKarmaLedgerStarting(character, amount) {
     character.karmaBase = Math.max(0, int(amount, 0));
     character.karmaLog = [];
@@ -2015,7 +2318,7 @@
           <span class="badge ${spent ? 'amber' : 'acid'}">${spent ? 'Списано' : 'Начислено'}</span>
           <strong class="karma-log-amount">${spent ? '−' : '+'}${fmt(entry.amount)}</strong>
           <span class="karma-log-note">${esc(entry.note || 'Без комментария')}</span>
-          <button class="icon-btn is-danger" type="button" data-action="remove-karma-log" data-uid="${esc(entry.uid)}" aria-label="Удалить запись журнала Кармы" title="Удалить запись">${icon('trash')}</button>
+          ${entry.locked ? '<span class="badge" title="Запись создана повышением рейтинга; отменить её нельзя">развитие</span>' : `<button class="icon-btn is-danger" type="button" data-action="remove-karma-log" data-uid="${esc(entry.uid)}" aria-label="Удалить запись журнала Кармы" title="Удалить запись">${icon('trash')}</button>`}
         </div>`;
       }).join('');
   }
@@ -2050,6 +2353,10 @@
     const log = Array.isArray(state.character.karmaLog) ? state.character.karmaLog : [];
     const entry = log.find(item => item.uid === uidValue);
     if (!entry) return;
+    if (entry.locked) {
+      showToast('Запись развития нельзя удалить: рейтинг уже повышен', 'error');
+      return;
+    }
     const summary = karmaLedgerSummary(state.character);
     if (entry.type === 'earned' && summary.current - num(entry.amount, 0) < 0) {
       showToast('Нельзя удалить начисление: текущий запас Кармы станет отрицательным', 'error');
@@ -2104,6 +2411,8 @@
       if (inventory.wireless === undefined) inventory.wireless = true;
     }
     normalizeInventoryAccessories(character);
+    for (const augment of character.augments) augment.addons = normalizeAttachedAddons(augment.addons);
+    for (const vehicle of character.vehicles) vehicle.addons = normalizeAttachedAddons(vehicle.addons);
     for (const cyberdeck of character.cyberdecks) {
       if (cyberdeck.wireless === undefined) cyberdeck.wireless = true;
     }
@@ -3046,7 +3355,7 @@
   }
 
   function augmentEffectiveCost(entry) {
-    return roundTo(num(entry.unitCost) * gradeOf(entry).cost, 2);
+    return roundTo(num(entry.unitCost) * gradeOf(entry).cost + augmentAddonTotalCost(entry), 2);
   }
 
   function augmentAvailText(entry) {
@@ -3256,7 +3565,7 @@
     const nuyenSpent = character.weapons.reduce((sum, entry) => sum + weaponEffectiveUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0)
       + character.armor.reduce((sum, entry) => sum + armorEffectiveUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0)
       + character.augments.reduce((sum, entry) => sum + augmentEffectiveCost(entry) * Math.max(1, num(entry.qty, 1)), 0)
-      + character.vehicles.reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0)
+      + character.vehicles.reduce((sum, entry) => sum + vehicleEffectiveUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0)
       + inventoryTotalCost(character)
       + cyberdeckTotalCost(character);
     const availableNuyen = ['pointbuy', 'life'].includes(getCreation(character).method)
@@ -4518,7 +4827,7 @@
         ? 'Чистая характеристика: без навыка и ситуативных модификаторов; штраф от ран учтён.'
         : 'Чистая характеристика: без навыка и ситуативных модификаторов.';
       return `<button class="overview-attribute-item" type="button" ${overviewRollAttrs({ pool, label, detail, note, kind: 'attribute' })} aria-label="${esc(`Бросить характеристику «${label}»: ${fmt(pool)}к6`)}" title="${esc(`Бросить характеристику ${label}: ${fmt(pool)}к6`)}">
-        <span class="overview-attribute-name">${esc(label)}</span>
+        <span class="overview-attribute-name"${originalNameAttrs(ATTR_ORIGINAL[attr])}>${esc(label)}</span>
         <span class="overview-attribute-value"><strong>${fmt(pool)}</strong><small>к6</small></span>
         <span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span>
       </button>`;
@@ -4772,7 +5081,7 @@
             const rollAttrs = row.blocked ? '' : overviewRollAttrs({ pool: row.pool, label: row.skill.name, detail: row.detail, note: row.note, kind: 'skill' });
             const aria = row.blocked ? `Навык «${row.skill.name}» нельзя использовать по умолчанию: нужен рейтинг` : `Бросить навык «${row.skill.name}»: ${row.pool}к6`;
             return `<button class="overview-skill-row${row.blocked ? ' is-blocked' : ''}" type="button" ${rollAttrs}${row.blocked ? ' disabled' : ''} aria-label="${esc(aria)}" title="${esc(row.blocked ? 'Нельзя использовать по умолчанию: нужен рейтинг навыка 1+' : `Бросить ${row.pool}к6`)}">
-            <span class="overview-skill-name"><strong>${esc(row.skill.name)}</strong><small>${esc(row.attr)}${row.skill.spec ? ` · ${esc(row.skill.spec)}` : ''}</small></span>
+            <span class="overview-skill-name"><strong${originalNameAttrs(SKILL_ORIGINAL_NAMES[row.skill.name])}>${esc(row.skill.name)}</strong><small>${esc(row.attr)}${row.skill.spec ? ` · ${esc(row.skill.spec)}` : ''}</small></span>
             <span class="overview-skill-pool"><strong>${row.blocked ? '—' : row.pool}</strong><small>${row.blocked ? 'нельзя' : 'к6'}</small>${row.untrained && row.canDefault ? '<span class="defaulting-badge" title="Штраф за проверку без навыка">−1</span>' : ''}${row.hasSpec ? `<span class="overview-spec-bonus">+2</span>` : ''}${row.blocked ? '' : `<span class="overview-roll-mark" aria-hidden="true">${icon('dice')}</span>`}</span>
           </button>`;
           }).join('')}
@@ -5119,7 +5428,7 @@
       const over = base > limit.max || total > cap;
       const below = base < limit.min;
       return `<tr data-attr-row="${attr}">
-        <td><div class="attr-name"><strong>${ATTR_LABELS[attr]}</strong><small>${ATTR_EN[attr]}</small></div></td>
+        <td><div class="attr-name"><strong${originalNameAttrs(ATTR_ORIGINAL[attr])}>${ATTR_LABELS[attr]}</strong></div></td>
         <td><input class="input table-input" type="number" data-num-bind="attributes.${attr}" value="${esc(ch.attributes[attr])}" min="0" max="30" step="1" aria-label="${ATTR_LABELS[attr]} — базовое значение"></td>
         <td><span class="attr-auto ${autoBonus ? 'is-bonus' : ''}" data-attr-auto="${attr}" data-attr-auto-sources="${esc(autoTitle)}" title="${esc(autoTitle || 'Автоматических бонусов к этому атрибуту нет')}">${autoBonus ? `${autoBonus > 0 ? '+' : '−'}${fmt(Math.abs(autoBonus))}` : '—'}</span></td>
         <td><input class="input table-input" type="number" data-num-bind="attrBonus.${attr}" value="${esc(ch.attrBonus[attr])}" step="1" aria-label="${ATTR_LABELS[attr]} — ручной бонус"></td>
@@ -5207,7 +5516,8 @@
         </div>
       </section>
 
-      <section class="panel mt-16" id="karmaLedgerPanel">
+        ${advancementPanelHtml()}
+        <section class="panel mt-16" id="karmaLedgerPanel">
         <div class="panel-head">
           <div><h2>Карма и средства</h2><p>Карма ведётся журналом: начальный запас + начисления − траты. «Заработано» и «Потрачено» считаются из журнала, текущий запас пересчитывается сразу. Нюйены вносятся вручную.</p></div>
         </div>
@@ -5932,7 +6242,7 @@
       return `<tr class="skill-row" data-skill-row="${esc(skill.uid)}">
         <td data-label="Навык">
           <div class="skill-name">
-            <strong>${esc(skill.name)}</strong>
+            <strong${originalNameAttrs(SKILL_ORIGINAL_NAMES[skill.name])}>${esc(skill.name)}</strong>
             ${special ? `<div><span class="badge ${skill.special === 'magic' ? 'violet' : 'cyan'}">${skill.special === 'magic' ? 'Магия' : 'Резонанс'}</span></div>` : ''}
             ${groupHint.length ? `<div><span class="badge amber" title="Рейтинг берётся из группы умений">Группа: ${esc(groupHint.join(', '))}</span></div>` : ''}
           </div>
@@ -5986,7 +6296,7 @@
     const members = Array.isArray(group.skills) ? group.skills : [];
     return `<article class="skill-group-row" data-skill-group-uid="${esc(group.uid)}">
       <div class="skill-group-main">
-        <div class="skill-group-title"><strong>${esc(group.name)}</strong><span class="badge">Группа умений</span>${sourceBadge(group)}</div>
+        <div class="skill-group-title"><strong${originalNameAttrs(SKILL_GROUP_ORIGINAL_NAMES[group.name])}>${esc(group.name)}</strong><span class="badge">Группа умений</span>${sourceBadge(group)}</div>
         <div class="chip-row" style="margin-top:7px">${members.map(name => `<span class="badge">${esc(name)}</span>`).join('')}</div>
         <p class="skill-group-hint">Общий рейтинг группы применяется ко всем умениям выше. Если у навыка личный рейтинг больше, в броске используется он.</p>
       </div>
@@ -6487,6 +6797,115 @@
   // Augmentations and drugs
   // -----------------------------------------------------------------------
 
+  function attachedAddonsHtml(kind, host, catalogOptions = []) {
+    const isAugment = kind === 'augment';
+    const addons = isAugment ? augmentAddons(host) : vehicleAddons(host);
+    const vehicleInfo = isAugment ? null : vehicleCapacityInfo(host);
+    const capacity = isAugment ? augmentHostCapacity(host) : vehicleInfo.capacity;
+    const used = addons.reduce((sum, addon) => sum + num(addon.capacity, 0), 0);
+    const free = Math.max(0, capacity - used);
+    const title = isAugment ? 'Допы импланта' : vehicleInfo.label;
+    const installed = addons.length ? `<ul class="inventory-accessories-list capacity-addon-list">${addons.map(addon => `<li><span><strong>${esc(addon.name)}${addon.rating ? ` · рейтинг ${esc(addon.rating)}` : ''}</strong><small>Ёмкость ${fmt(addon.capacity)} · ${fmtMoney(addon.cost)}</small></span><button class="icon-btn is-danger" type="button" data-action="remove-capacity-addon" data-addon-kind="${kind}" data-uid="${esc(host.uid)}" data-addon-uid="${esc(addon.uid)}" aria-label="Убрать ${esc(addon.name)}" title="Убрать">${icon('trash')}</button></li>`).join('')}</ul>` : '';
+    let catalogHtml = '';
+    if (isAugment && catalogOptions.length) {
+      const available = catalogOptions.slice().sort((a, b) => Number(b.capacity <= free) - Number(a.capacity <= free));
+      if (available.some(option => option.capacity <= free)) {
+        catalogHtml = `<div class="inventory-accessory-add capacity-addon-catalog"><label class="mini-field">Из каталога<select class="input" data-cyber-addon-select="${esc(host.uid)}" aria-label="Доп для ${esc(host.name)}">${available.map(option => `<option value="${esc(option.value)}"${option.capacity <= free ? '' : ' disabled'}>${esc(option.label)}${option.capacity <= free ? '' : ' · не хватает ёмкости'}</option>`).join('')}</select></label><button class="btn btn-sm" type="button" data-action="add-cyber-addon" data-uid="${esc(host.uid)}">${icon('plus')} Установить</button></div>`;
+      } else {
+        catalogHtml = '<p class="save-note">Для доступных допов не хватает ёмкости — снимите что-нибудь или увеличьте рейтинг носителя.</p>';
+      }
+    }
+    const customHtml = `<details class="capacity-addon-custom"${catalogHtml ? '' : ' open'}><summary>${catalogHtml ? 'Свой доп вручную' : 'Добавить доп'}</summary><div class="inventory-accessory-add capacity-addon-form">
+      <label class="mini-field">Название<input class="input" type="text" data-addon-name placeholder="Например, оптический усилитель" aria-label="Название допа"></label>
+      <label class="mini-field">Ёмкость<input class="input" type="number" data-addon-capacity min="1" step="1" value="1" aria-label="Занятая ёмкость"></label>
+      <label class="mini-field">Цена, ¥<input class="input" type="number" data-addon-cost min="0" step="1" value="0" aria-label="Цена допа"></label>
+      <button class="btn btn-sm" type="button" data-action="add-custom-capacity-addon" data-addon-kind="${kind}" data-uid="${esc(host.uid)}">${icon('plus')} Добавить</button>
+    </div></details>`;
+    return `<section class="inventory-accessories capacity-addons" data-capacity-addons="${kind}:${esc(host.uid)}" aria-label="${title} для ${esc(host.name)}">
+      <div class="inventory-accessories-head"><strong>${title}</strong><span class="inventory-capacity-pill${free === 0 ? ' is-full' : ''}">Занято ${fmt(used)} из ${fmt(capacity)}${free ? ` · свободно ${fmt(free)}` : ''}</span></div>
+      ${vehicleInfo?.note ? `<p class="save-note">${esc(vehicleInfo.note)}</p>` : ''}
+      ${installed}
+      ${catalogHtml}
+      ${capacity > 0 ? customHtml : '<p class="save-note">У этой позиции нет свободных пунктов/ёмкости для допов.</p>'}
+    </section>`;
+  }
+
+  function augmentAddonsPanelHtml(entry) {
+    if (!cyberwareHostRule(entry.catalogId) && !augmentAddons(entry).length) return '';
+    const options = cyberwareAddonCandidates(entry).map(option => ({
+      value: `${option.item.id}:${option.rating ?? ''}`,
+      capacity: option.capacity,
+      label: option.label,
+    }));
+    return attachedAddonsHtml('augment', entry, options);
+  }
+
+  function vehicleAddonsPanelHtml(entry) {
+    return attachedAddonsHtml('vehicle', entry);
+  }
+
+  function findCapacityAddonHost(kind, hostUid) {
+    return (kind === 'augment' ? state.character.augments : state.character.vehicles).find(entry => entry.uid === hostUid) || null;
+  }
+
+  function addCustomCapacityAddon(kind, hostUid, section) {
+    const host = findCapacityAddonHost(kind, hostUid);
+    if (!host) return;
+    const name = String(section?.querySelector('[data-addon-name]')?.value || '').trim();
+    const capacity = Math.max(1, int(section?.querySelector('[data-addon-capacity]')?.value, 1));
+    const cost = Math.max(0, num(section?.querySelector('[data-addon-cost]')?.value, 0));
+    if (!name) {
+      showToast('Укажите название допа', 'error');
+      return;
+    }
+    const limit = kind === 'augment' ? augmentHostCapacity(host) : vehicleModPoints(host);
+    const used = kind === 'augment' ? augmentAddonUsed(host) : vehicleAddonUsed(host);
+    if (used + capacity > limit) {
+      showToast(`Не хватает ёмкости: свободно ${Math.max(0, limit - used)}`, 'error');
+      return;
+    }
+    if (!Array.isArray(host.addons)) host.addons = [];
+    host.addons.push({ uid: uid('addon'), catalogId: '', name, rating: null, capacity, cost, custom: true });
+    saveState();
+    renderView(true);
+    showToast(`Доп «${name}» добавлен`);
+  }
+
+  function addCyberwareCatalogAddon(hostUid, selection) {
+    const host = state.character.augments.find(entry => entry.uid === hostUid);
+    if (!host) return;
+    const [catalogId, ratingText] = String(selection || '').split(':');
+    const candidate = cyberwareAddonCandidates(host).find(option => option.item.id === catalogId && String(option.rating ?? '') === String(ratingText ?? ''));
+    if (!candidate) {
+      showToast('Этот доп не подходит к выбранному импланту', 'error');
+      return;
+    }
+    if (!Array.isArray(host.addons)) host.addons = [];
+    if (host.addons.some(addon => addon.catalogId === catalogId)) {
+      showToast('Этот доп уже установлен', 'error');
+      return;
+    }
+    if (augmentAddonUsed(host) + candidate.capacity > augmentHostCapacity(host)) {
+      showToast('Недостаточно свободной ёмкости импланта', 'error');
+      return;
+    }
+    host.addons.push({ uid: uid('addon'), catalogId, name: candidate.item.name, rating: candidate.rating, capacity: candidate.capacity, cost: candidate.cost, custom: false });
+    saveState();
+    renderView(true);
+    showToast(`Установлено: ${candidate.item.name}${candidate.rating ? ` · рейтинг ${candidate.rating}` : ''}`);
+  }
+
+  function removeCapacityAddon(kind, hostUid, addonUid) {
+    const host = findCapacityAddonHost(kind, hostUid);
+    if (!host || !Array.isArray(host.addons)) return;
+    const index = host.addons.findIndex(addon => addon.uid === addonUid);
+    if (index < 0) return;
+    const [removed] = host.addons.splice(index, 1);
+    saveState();
+    renderView(true);
+    showToast(`Снято: ${removed.name}`, 'info');
+  }
+
   function augmentCardHtml(entry) {
     const grade = gradeOf(entry);
     const qty = Math.max(1, num(entry.qty, 1));
@@ -6526,6 +6945,7 @@
         <label class="mini-field">${entry.rating !== null && entry.rating !== undefined ? 'Сущность (за рейтинг)' : 'Сущность (база)'}<input class="input" type="number" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="unitEssence" value="${entry.essenceKnown ? esc(entry.unitEssence) : ''}" min="0" step="0.01" placeholder="—"></label>
         <label class="mini-field">Кол-во<input class="input" type="number" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="qty" value="${esc(entry.qty)}" min="1" step="1"></label>
       </div>
+      ${augmentAddonsPanelHtml(entry)}
       ${entry.rating !== null && entry.rating !== undefined ? `<div class="save-note">Рейтинг ${esc(entry.rating)} из ${esc(entry.ratingMax || 6)}: цена, Сущность, доступность и ёмкость уже пересчитаны. Ёмкость и доступность — по формулам «Рейтинг × N» из таблицы.</div>` : ''}
       ${!entry.costKnown || !entry.essenceKnown ? '<div class="warning-text">В источнике значение не указано или приведено формулой — введите базовые цену и Сущность вручную.</div>' : ''}
       <div class="save-note">Сорт «${esc(grade.label)}»: Сущность ×${esc(fmtAuto(grade.essence, 2))}, цена ×${esc(fmtAuto(grade.cost, 2))}.</div>
@@ -6782,6 +7202,7 @@
         <label class="mini-field">Цена за ед.<input class="input" type="number" data-arr="vehicles" data-uid="${esc(entry.uid)}" data-key="cost" value="${entry.costKnown ? esc(entry.cost) : ''}" min="0" step="1" placeholder="—"></label>
         <label class="mini-field">Кол-во<input class="input" type="number" data-arr="vehicles" data-uid="${esc(entry.uid)}" data-key="qty" value="${esc(entry.qty)}" min="1" step="1"></label>
       </div>
+      ${vehicleAddonsPanelHtml(entry)}
       ${!entry.costKnown ? '<div class="warning-text">Цена не указана — введите её вручную.</div>' : ''}
       ${wirelessNoteHtml(entry)}
       <input class="note-input" type="text" data-arr="vehicles" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка: имя машины, тюнинг, оружие, хозяин…" aria-label="Заметка к ${esc(entry.name)}">
@@ -6790,7 +7211,7 @@
 
   function renderVehicles() {
     const ch = state.character;
-    const total = ch.vehicles.reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
+    const total = ch.vehicles.reduce((sum, entry) => sum + vehicleEffectiveUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0);
     const drones = ch.vehicles.filter(entry => entry.kind === 'drone').length;
     return `
       ${viewHead('Колеса, крылья и дроны', 'Транспорт', 'Наземные, водные и воздушные машины, а также дроны из Rigger 5.0. Характеристики и цена берутся из каталога, количество и заметки редактируются.', pickerTrigger('Добавить транспорт', 'vehicle,drone', 'Добавить транспорт или дрон'))}
@@ -10367,6 +10788,7 @@
     if (jump) {
       event.preventDefault();
       if (jump.dataset.jump === 'priority') document.getElementById('priorityPanel')?.scrollIntoView({ block: 'start' });
+      else if (jump.dataset.jump === 'karma-ledger') document.getElementById('karmaLedgerPanel')?.scrollIntoView({ block: 'start' });
       return;
     }
     const actionElement = target.closest('[data-action]');
@@ -10499,9 +10921,39 @@
         removeInventoryAccessory(actionElement.dataset.uid, actionElement.dataset.accessoryUid);
         break;
       }
+      case 'add-cyber-addon': {
+        const uidValue = actionElement.dataset.uid;
+        const select = [...document.querySelectorAll('[data-cyber-addon-select]')].find(node => node.dataset.cyberAddonSelect === uidValue);
+        addCyberwareCatalogAddon(uidValue, select?.value || '');
+        break;
+      }
+      case 'add-custom-capacity-addon': {
+        addCustomCapacityAddon(actionElement.dataset.addonKind, actionElement.dataset.uid, actionElement.closest('.capacity-addons'));
+        break;
+      }
+      case 'remove-capacity-addon': {
+        removeCapacityAddon(actionElement.dataset.addonKind, actionElement.dataset.uid, actionElement.dataset.addonUid);
+        break;
+      }
       case 'add-custom-inventory-item':
         addCustomInventoryItem();
         break;
+      case 'advance-attribute': {
+        advanceAttributeWithKarma(actionElement.dataset.key);
+        break;
+      }
+      case 'advance-skill': {
+        advanceSkillWithKarma(actionElement.dataset.key);
+        break;
+      }
+      case 'advance-group': {
+        advanceSkillGroupWithKarma(actionElement.dataset.key);
+        break;
+      }
+      case 'advance-knowledge': {
+        advanceKnowledgeWithKarma(actionElement.dataset.key);
+        break;
+      }
       case 'add-karma-log':
         addKarmaLogEntry();
         break;
