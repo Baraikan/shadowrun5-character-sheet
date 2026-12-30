@@ -983,11 +983,17 @@ async function testFlow() {
   // --- Export / import round trip ---
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOADS, eventsEnabled: true });
   await click('[data-action="export"]');
-  let exportedPath = null;
+  await waitFor("!!document.getElementById('exportDialogTitle')", 'export filename dialog');
+  const exportDialog = await evaluate(`(() => { const input = document.getElementById('exportFileName'); return { title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', value: input?.value || '', focused: document.activeElement === input, hint: document.getElementById('exportFilenameHint')?.textContent.replace(/\\s+/g, ' ').trim() || '', preview: document.getElementById('exportFilenamePreview')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  check('Экспорт открывает окно с именем файла, уникальным именем по умолчанию (персонаж + дата/время) и пояснением про перезапись', exportDialog.title === 'Экспорт листа' && exportDialog.focused && /^shadowrun5-Тихий-Шаг-\d{4}-\d{2}-\d{2}-\d{6}\.json$/.test(exportDialog.value) && exportDialog.hint.includes('не перезапишет старую') && exportDialog.hint.includes('суффикс -2') && exportDialog.preview.includes(exportDialog.value), JSON.stringify(exportDialog));
+  await setValue('#exportFileName', 'shadowrun5-Тигр-сессия-12', 'input');
+  const exportFilenamePreview = await text('#exportFilenamePreview');
+  check('В окне экспорта можно ввести своё имя файла, а расширение .json добавится автоматически', exportFilenamePreview.includes('shadowrun5-Тигр-сессия-12.json'), exportFilenamePreview);
+  await click('[data-action="confirm-export"]');
+  await waitFor("!document.getElementById('exportDialogTitle')", 'export filename dialog closed');
+  const exportedPath = path.join(DOWNLOADS, 'shadowrun5-Тигр-сессия-12.json');
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    const candidates = fs.readdirSync(DOWNLOADS).filter(name => name.endsWith('.json'));
-    if (candidates.length) {
-      exportedPath = path.join(DOWNLOADS, candidates[0]);
+    if (fs.existsSync(exportedPath)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(exportedPath, 'utf8'));
         if (parsed.character) break;
@@ -997,13 +1003,13 @@ async function testFlow() {
   }
   let exportOk = false;
   let exported = null;
-  if (exportedPath) {
+  if (exportedPath && fs.existsSync(exportedPath)) {
     try {
       exported = JSON.parse(fs.readFileSync(exportedPath, 'utf8'));
       exportOk = exported.app === 'shadowrun5-character-sheet' && exported.character.skills.length === 14;
     } catch {}
   }
-  check('Экспорт создаёт JSON листа', exportOk, exportedPath || 'файл не найден');
+  check('Экспорт создаёт JSON листа с выбранным именем, не используя старое имя по умолчанию', exportOk && fs.existsSync(exportedPath) && !fs.existsSync(path.join(DOWNLOADS, 'shadowrun5-Тихий-Шаг.json')), exportedPath);
   await evaluate(`(() => {
     window.__sr5OriginalFetch = window.fetch;
     window.__sr5DirectSave = null;
@@ -1015,7 +1021,10 @@ async function testFlow() {
     return true;
   })()`);
   await click('[data-action="export"]');
-  await sleep(160);
+  await waitFor("!!document.getElementById('exportDialogTitle')", 'export filename dialog for desktop save');
+  await setValue('#exportFileName', 'shadowrun5-Тигр-лаунчер', 'input');
+  await click('[data-action="confirm-export"]');
+  await sleep(200);
   const directSaveCall = await evaluate(`(() => {
     const call = window.__sr5DirectSave || {};
     window.fetch = window.__sr5OriginalFetch || window.fetch;
@@ -1024,7 +1033,7 @@ async function testFlow() {
     try { payload = JSON.parse(call.body || 'null'); } catch {}
     return { saved: Boolean(window.__sr5DirectSave), url: call.url || '', method: call.method || '', exportHeader: call.headers?.['X-SR5-Export'] || '', filenameHeader: call.headers?.['X-SR5-Filename'] || '', app: payload?.app || '', filename: payload ? decodeURIComponent(call.headers?.['X-SR5-Filename'] || '') : '', toast: [...document.querySelectorAll('.toast')].map(node => node.textContent.trim()).join(' | ') };
   })()`);
-  check('В лаунчере экспорт сохраняет JSON напрямую через локальный сервер, без системного диалога', directSaveCall.saved && directSaveCall.url === '/__save-json' && directSaveCall.method === 'POST' && directSaveCall.exportHeader === '1' && directSaveCall.filename.startsWith('shadowrun5-') && directSaveCall.filename.endsWith('.json') && directSaveCall.app === 'shadowrun5-character-sheet' && directSaveCall.toast.includes('Лист сохранён: C:/Exports/shadowrun5-Тест.json'), JSON.stringify(directSaveCall));
+  check('В лаунчере экспорт сохраняет JSON напрямую через локальный сервер, без системного диалога, под выбранным именем', directSaveCall.saved && directSaveCall.url === '/__save-json' && directSaveCall.method === 'POST' && directSaveCall.exportHeader === '1' && directSaveCall.filename === 'shadowrun5-Тигр-лаунчер.json' && directSaveCall.app === 'shadowrun5-character-sheet' && directSaveCall.toast.includes('Лист сохранён: C:/Exports/shadowrun5-Тест.json'), JSON.stringify(directSaveCall));
   if (exportOk) {
     exported.character.name = 'Импорт Тест';
     const importPath = path.join(DOWNLOADS, 'import-test.json');
@@ -1258,6 +1267,13 @@ async function testFlow() {
     };
   })()`);
   check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню, и позволяет экспортировать текущий лист прямо из окна', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.exportButton === 'Экспортировать текущий' && creationMethods.navItems === 15, JSON.stringify(creationMethods));
+  await click('[data-action="export-from-new-sheet"]');
+  await waitFor("!!document.getElementById('exportDialogTitle')", 'export filename dialog from new-sheet modal');
+  const exportFromNewSheet = await evaluate(`(() => ({ title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', name: document.getElementById('exportFileName')?.value || '', buttons: [...document.querySelectorAll('#modalRoot .modal-footer button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()) }))()`);
+  check('«Экспортировать текущий» открывает выбор имени файла, а не сохраняет молча под старым именем', exportFromNewSheet.title === 'Экспорт листа' && /^shadowrun5-.*-\d{4}-\d{2}-\d{2}-\d{6}\.json$/.test(exportFromNewSheet.name) && exportFromNewSheet.buttons.includes('Сохранить JSON') && exportFromNewSheet.buttons.includes('Отмена'), JSON.stringify(exportFromNewSheet));
+  await click('[data-action="export-cancel"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'new-sheet modal restored after cancelling export');
+  check('Отмена выбора имени возвращает в окно нового листа, не теряя выбор способа создания', await evaluate("!!document.getElementById('newCharTitle') && document.querySelectorAll('input[name=\"newCharacterMethod\"]').length === 4"));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
   await screenshot('43-new-sheet-methods.png');
   await click('input[name="newCharacterMethod"][value="sum10"]');

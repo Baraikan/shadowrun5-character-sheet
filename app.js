@@ -7837,6 +7837,7 @@
     inventoryModalState = null;
     diceModalState = null;
     pendingImport = null;
+    exportModalState = null;
     if (lastFocusedBeforeModal && lastFocusedBeforeModal.isConnected) {
       lastFocusedBeforeModal.focus({ preventScroll: true });
     } else {
@@ -9736,7 +9737,103 @@
     check: options => checkForUpdates(options || { manual: true }),
   };
 
-  async function exportCharacter() {
+  function exportFileLabel(character = state.character) {
+    return (character.alias || character.name || 'personazh').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'personazh';
+  }
+
+  function exportTimestamp(date = new Date()) {
+    const pad = value => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  }
+
+  function suggestedExportFilename(character = state.character) {
+    return `shadowrun5-${exportFileLabel(character)}-${exportTimestamp()}.json`;
+  }
+
+  function backupExportFilename(character = state.character) {
+    return `shadowrun5-${exportFileLabel(character)}-backup-${exportTimestamp()}.json`;
+  }
+
+  function normalizeExportFilename(raw, fallback = '') {
+    let name = String(raw || '').trim();
+    if (!name) name = String(fallback || '').trim();
+    if (!name) return '';
+    name = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
+    name = name.replace(/\.json$/i, '').replace(/[. ]+$/g, '').trim();
+    if (!name) return '';
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) name = `shadowrun5-${name}`;
+    return `${name.slice(0, 140)}.json`;
+  }
+
+  let exportModalState = null;
+
+  function exportFilenamePreviewHtml() {
+    const input = document.getElementById('exportFileName');
+    const preview = document.getElementById('exportFilenamePreview');
+    if (!preview) return;
+    const name = normalizeExportFilename(input?.value || '');
+    preview.textContent = name ? `Будет сохранён файл: ${name}` : 'Укажите имя файла — расширение .json добавится автоматически.';
+  }
+
+  function exportDialogHtml() {
+    const character = state.character;
+    const suggested = suggestedExportFilename(character);
+    const name = character.name || character.alias || 'Безымянный бегущий';
+    return `<div class="modal-backdrop">
+      <section class="modal modal-narrow export-modal" role="dialog" aria-modal="true" aria-labelledby="exportDialogTitle">
+        <div class="modal-head">
+          <div><h2 id="exportDialogTitle">Экспорт листа</h2><p>Файл JSON можно будет снова импортировать в приложение. Имя файла выбираете вы.</p></div>
+          <button class="icon-btn" type="button" data-action="export-cancel" aria-label="Закрыть">${icon('close')}</button>
+        </div>
+        <div class="modal-content">
+          <div class="import-preview-card export-file-card">
+            <span class="micro">Текущий лист</span>
+            <h3>${esc(name)}</h3>
+            <p>${character.alias ? `«${esc(character.alias)}» · ` : ''}${esc(currentMetatype().name)} · ${esc(creationMethodLabel(character.creation?.method))}</p>
+          </div>
+          <label class="field export-name-field"><span class="field-label">Имя файла</span><input class="input" id="exportFileName" type="text" value="${esc(suggested)}" maxlength="160" spellcheck="false" autocomplete="off" aria-describedby="exportFilenameHint exportFilenamePreview"></label>
+          <p class="save-note" id="exportFilenameHint">По умолчанию в имени есть название персонажа, дата и время — новая выгрузка не перезапишет старую. Можно ввести своё имя или название сессии; расширение .json добавится автоматически. Если такой файл уже существует, лаунчер добавит к имени суффикс -2, -3 и так далее.</p>
+          <p class="save-note export-filename-preview" id="exportFilenamePreview">Будет сохранён файл: ${esc(suggested)}</p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" type="button" data-action="export-cancel">Отмена</button>
+          <button class="btn btn-primary" type="button" data-action="confirm-export">${icon('download')} Сохранить JSON</button>
+        </div>
+      </section>
+    </div>`;
+  }
+
+  function openExportModal(options = {}) {
+    exportModalState = { returnToNewSheet: Boolean(options.returnToNewSheet) };
+    showModal(exportDialogHtml());
+    window.requestAnimationFrame(() => {
+      const input = document.getElementById('exportFileName');
+      input?.focus();
+      input?.select();
+    });
+  }
+
+  function confirmExportFromModal() {
+    const input = document.getElementById('exportFileName');
+    const raw = String(input?.value || '').trim();
+    if (!raw) {
+      showToast('Укажите имя файла для экспорта', 'error');
+      input?.focus();
+      return;
+    }
+    const filename = normalizeExportFilename(raw);
+    if (!filename) {
+      showToast('Имя файла получилось пустым — введите другое', 'error');
+      input?.focus();
+      return;
+    }
+    const returnToNewSheet = Boolean(exportModalState?.returnToNewSheet);
+    closeModal();
+    if (returnToNewSheet) openNewCharacterModal();
+    exportCharacter(filename);
+  }
+
+  async function exportCharacter(filenameOverride = '') {
     const payload = {
       app: 'shadowrun5-character-sheet',
       version: 1,
@@ -9744,8 +9841,7 @@
       character: state.character,
     };
     const text = JSON.stringify(payload, null, 2);
-    const label = (state.character.alias || state.character.name || 'personazh').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'personazh';
-    const filename = `shadowrun5-${label}.json`;
+    const filename = normalizeExportFilename(filenameOverride, suggestedExportFilename());
     if (window.SR5Android && typeof window.SR5Android.saveTextFile === 'function') {
       try {
         window.SR5Android.saveTextFile(filename, text);
@@ -9847,14 +9943,15 @@
     const theme = state.ui.theme;
     const name = pending.info.name;
     if (modalIsOpen()) closeModal();
-    if (mode === 'copy') exportCharacter();
+    const backupName = mode === 'copy' ? backupExportFilename() : '';
+    if (mode === 'copy') exportCharacter(backupName);
     const undoId = rememberUndo('Импорт листа');
     state = pending.candidate;
     state.ui.theme = theme;
     pendingImport = null;
     saveState();
     renderView(false);
-    showUndoToast(mode === 'copy' ? `Импортирован лист: ${name} · текущий сохранён в файл` : `Лист импортирован: ${name}`, undoId, 'success', 10000);
+    showUndoToast(mode === 'copy' ? `Импортирован лист: ${name} · текущий сохранён в файл ${backupName}` : `Лист импортирован: ${name}`, undoId, 'success', 10000);
   }
 
   function importCharacterText(text) {
@@ -11405,13 +11502,22 @@
         applyPendingImport('copy');
         break;
       case 'export-from-new-sheet':
-        exportCharacter();
+        openExportModal({ returnToNewSheet: true });
+        break;
+      case 'export-cancel': {
+        const returnToNewSheet = Boolean(exportModalState?.returnToNewSheet);
+        closeModal();
+        if (returnToNewSheet) openNewCharacterModal();
+        break;
+      }
+      case 'confirm-export':
+        confirmExportFromModal();
         break;
       case 'undo-last':
         undoLastAction(actionElement.dataset.undoId);
         break;
       case 'export':
-        exportCharacter();
+        openExportModal();
         break;
       case 'print':
         if (window.SR5Android && typeof window.SR5Android.printPage === 'function') {
@@ -11630,6 +11736,10 @@
     const target = event.target;
     if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLSelectElement)) return;
 
+    if (target.id === 'exportFileName') {
+      exportFilenamePreviewHtml();
+      return;
+    }
     if (target.id === 'pickerSearch') {
       if (pickerState) {
         pickerState.query = target.value;

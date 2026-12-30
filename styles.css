@@ -10670,3 +10670,20 @@ body:not(.is-play-mode) #karmaAdvancementPanel {
 .knowledge-card-fields [data-key="note"] {
   grid-column: 1 / -1;
 }
+
+/* Export dialog: the user chooses a unique filename instead of overwriting silently. */
+.export-name-field {
+  margin-top: 12px;
+}
+
+.export-name-field .input {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.export-filename-preview {
+  margin-top: 8px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
