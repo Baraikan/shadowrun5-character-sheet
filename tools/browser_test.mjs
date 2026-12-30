@@ -179,14 +179,14 @@ async function testFlow() {
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
   check('В подвале боковой панели показана актуальная версия приложения 1.31, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.31', JSON.stringify({ version: initial.version }));
-  check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
-  check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
+  check('Все 17 разделов навигации на месте', initial.nav === 17, `получено ${initial.nav}`);
+  check('В хабе «Игра» первыми идут «Стол», «Журнал» и «Создание»', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Стол|Журнал|Создание');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
   check('Все метатипы, метаварианты, метаразумные и оборотни загружены', initial.data.metatypes === 36, `получено ${initial.data.metatypes}`);
   const navLabels = await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].map(item => item.textContent.trim())");
   check('Добавлены вкладки «Знания», «Кибердека» и «Ширма ведущего»', navLabels.includes('Знания') && navLabels.includes('Кибердека') && navLabels.includes('Ширма ведущего'), JSON.stringify(navLabels));
   const navHubs = await evaluate(`(() => { const groups = []; let current = null; for (const node of document.querySelectorAll('#mainNav > *')) { if (node.classList.contains('nav-label')) { current = { label: node.textContent.trim(), items: [] }; groups.push(current); } else if (node.classList.contains('nav-item') && current) current.items.push(node.dataset.nav || ''); } return groups; })()`);
-  check('Навигация собрана в четыре хаба: «Игра», «Лист», «Имущество», «Справочник»; «Магия» перенесена из имущества в лист', JSON.stringify(navHubs) === JSON.stringify([{ label: 'Игра', items: ['overview', 'creation'] }, { label: 'Лист', items: ['character', 'skills', 'knowledge', 'qualities', 'magic', 'notes', 'lifestyle'] }, { label: 'Имущество', items: ['gear', 'matrix', 'augments', 'vehicles'] }, { label: 'Справочник', items: ['library', 'gmscreen'] }]), JSON.stringify(navHubs));
+  check('Навигация собрана в четыре хаба: «Игра», «Лист», «Имущество», «Справочник»; «Журнал» и «Контакты» выделены отдельно', JSON.stringify(navHubs) === JSON.stringify([{ label: 'Игра', items: ['overview', 'journal', 'creation'] }, { label: 'Лист', items: ['character', 'skills', 'knowledge', 'qualities', 'magic', 'contacts', 'notes', 'lifestyle'] }, { label: 'Имущество', items: ['gear', 'matrix', 'augments', 'vehicles'] }, { label: 'Справочник', items: ['library', 'gmscreen'] }]), JSON.stringify(navHubs));
   const themeDefault = await evaluate(`(() => {
     const toggle = document.getElementById('themeToggle');
     const options = [...document.querySelectorAll('.theme-option')];
@@ -825,7 +825,7 @@ async function testFlow() {
 
   // --- Character: attributes, derived values, metatype ---
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character view');
   await evaluate(`(() => {
     const el = document.querySelector('[data-num-bind="attributes.reaction"]');
     window.__attributeInputMarker = el;
@@ -988,6 +988,7 @@ async function testFlow() {
   await waitFor("!!document.getElementById('exportDialogTitle')", 'export filename dialog');
   const exportDialog = await evaluate(`(() => { const input = document.getElementById('exportFileName'); return { title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', value: input?.value || '', focused: document.activeElement === input, hint: document.getElementById('exportFilenameHint')?.textContent.replace(/\\s+/g, ' ').trim() || '', preview: document.getElementById('exportFilenamePreview')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
   check('Экспорт открывает окно с именем файла, уникальным именем по умолчанию (персонаж + дата/время) и пояснением про перезапись', exportDialog.title === 'Экспорт листа' && exportDialog.focused && /^shadowrun5-Тихий-Шаг-\d{4}-\d{2}-\d{2}-\d{6}\.json$/.test(exportDialog.value) && exportDialog.hint.includes('не перезапишет старую') && exportDialog.hint.includes('суффикс -2') && exportDialog.preview.includes(exportDialog.value), JSON.stringify(exportDialog));
+  await screenshot('106-export-dialog.png');
   await setValue('#exportFileName', 'shadowrun5-Тигр-сессия-12', 'input');
   const exportFilenamePreview = await text('#exportFilenamePreview');
   check('В окне экспорта можно ввести своё имя файла, а расширение .json добавится автоматически', exportFilenamePreview.includes('shadowrun5-Тигр-сессия-12.json'), exportFilenamePreview);
@@ -1096,8 +1097,8 @@ async function testFlow() {
   const physicalAfterUndo = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.conditions.physical");
   check('Отмена сброса урона возвращает прежние клетки состояния', physicalAfterUndo === physicalBeforeReset, JSON.stringify({ physicalBeforeReset, physicalAfterUndo }));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
-  await click('#mainNav [data-nav="notes"]');
-  await waitFor("!!document.querySelector('[data-action=\"remove-contact\"]')", 'notes for delete undo');
+  await click('#mainNav [data-nav="contacts"]');
+  await waitFor("!!document.querySelector('[data-action=\"remove-contact\"]')", 'contacts for delete undo');
   const contactCountBeforeDelete = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.contacts.length");
   await click('[data-action="remove-contact"]');
   await sleep(100);
@@ -1140,7 +1141,7 @@ async function testFlow() {
   await screenshot('01-overview.png');
 
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character screenshot');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character screenshot');
   await screenshot('02-character.png');
 
   await click('#mainNav [data-nav="skills"]');
@@ -1228,7 +1229,7 @@ async function testFlow() {
   check('Все пять приоритетов назначены без повторов', ['A','B','C','D','E'].every(level => Object.values(fullPlan.p).includes(level)) && fullPlan.p.attributes === 'A' && fullPlan.p.skills === 'B' && fullPlan.p.magic === 'C' && fullPlan.p.metatype === 'D' && fullPlan.p.resources === 'E', JSON.stringify(fullPlan.p));
   check('Счётчики убраны со вкладки «Создание»', fullPlan.countersOnCreation === 0);
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character with compact counters');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character with compact counters');
   const compactCounters = await evaluate(`(() => {
     const cards = {};
     for (const el of document.querySelectorAll('#characterCounters [data-budget]')) {
@@ -1250,7 +1251,7 @@ async function testFlow() {
   check('План выводит предупреждения о перерасходе', await count('#creationWarnings .warning-box') === 1 && (await text('#creationWarnings')).includes('превышены'));
   await screenshot('12-creation.png');
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character after conversion');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character after conversion');
   const conversionResult = await evaluate(`(() => {
     const el = document.querySelector('[data-budget="resources"]');
     const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.creation;
@@ -1280,7 +1281,7 @@ async function testFlow() {
       navItems: document.querySelectorAll('#mainNav .nav-item').length,
     };
   })()`);
-  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню, и позволяет экспортировать текущий лист прямо из окна', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.exportButton === 'Экспортировать текущий' && creationMethods.navItems === 15, JSON.stringify(creationMethods));
+  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню, и позволяет экспортировать текущий лист прямо из окна', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.exportButton === 'Экспортировать текущий' && creationMethods.navItems === 17, JSON.stringify(creationMethods));
   await click('[data-action="export-from-new-sheet"]');
   await waitFor("!!document.getElementById('exportDialogTitle')", 'export filename dialog from new-sheet modal');
   const exportFromNewSheet = await evaluate(`(() => ({ title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', name: document.getElementById('exportFileName')?.value || '', buttons: [...document.querySelectorAll('#modalRoot .modal-footer button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()) }))()`);
@@ -1368,7 +1369,7 @@ async function testFlow() {
   await screenshot('45-pointbuy-creation.png');
 
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Point Buy character view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'Point Buy character view');
   const pointBuyCounters = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('#characterCounters .compact-budget')].map(card => ({ id: card.dataset.budget, used: card.dataset.budgetUsed }));
     return { heading: [...document.querySelectorAll('#mainContent h2')].map(node => node.textContent.trim()).find(text => text.includes('Покупка за Очки')) || '', cards, allZero: cards.every(card => card.used === '0'), headingBadge: document.querySelector('.character-counters-panel .badge')?.textContent.trim() || '' };
@@ -1410,7 +1411,7 @@ async function testFlow() {
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
   await screenshot('46-pointbuy-magician.png');
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Point Buy character after magic');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'Point Buy character after magic');
   await setValue('[data-num-bind="attributes.body"]', '30', 'change');
   await sleep(140);
   await click('#mainNav [data-nav="creation"]');
@@ -1540,7 +1541,7 @@ async function testFlow() {
   await sleep(150);
   await screenshot('59-life-modules-choices.png');
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Life Modules character counters');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'Life Modules character counters');
   const lifeCounters = await evaluate(`(() => ({ heading: [...document.querySelectorAll('#mainContent h2')].map(node => node.textContent.trim()).find(text => text.includes('Модули Жизни')) || '', cards: document.querySelectorAll('#characterCounters [data-life-counter]').length, badge: document.getElementById('characterBudgetBadge')?.textContent.trim() || '', note: document.getElementById('characterCounters')?.textContent || '' }))()`);
   check('На вкладке «Персонаж» видны собственные счётчики всех пяти этапов Модулей Жизни и остаток 645 Кармы', lifeCounters.cards === 5 && lifeCounters.badge.includes('645') && lifeCounters.heading.includes('Модули Жизни'), JSON.stringify(lifeCounters));
 
@@ -1638,7 +1639,7 @@ async function testFlow() {
 
   // --- Spend the remaining Karma and buy off a module negative quality ---
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Life character for remainder');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'Life character for remainder');
   await setValue('[data-num-bind="attributes.body"]', '3', 'change');
   await sleep(180);
   await click('#mainNav [data-nav="creation"]');
@@ -1813,8 +1814,8 @@ async function testFlow() {
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'negative quality picker closed');
 
   // --- Contacts: new row stays inside the panel ---
-  await click('#mainNav [data-nav="notes"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты и заметки'", 'contacts view');
+  await click('#mainNav [data-nav="contacts"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты'", 'contacts view');
   await click('[data-action="add-contact"]');
   await sleep(150);
   const contactsLayout = await evaluate(`(() => {
@@ -1868,7 +1869,7 @@ async function testFlow() {
   await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'group points in creation');
   await click('.priority-option[data-category="skills"][data-level="A"]');
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'group points on character');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'group points on character');
   const groupBudget = await evaluate(`(() => {
     const el = document.querySelector('[data-budget="skillgroups"]');
     return { used: el?.dataset.budgetUsed, limit: el?.dataset.budgetLimit };
@@ -2094,7 +2095,7 @@ async function testFlow() {
   check('Повторное нажатие возвращает боковую панель', !sidebarBack.collapsed && sidebarBack.display !== 'none' && sidebarBack.expanded === 'true', JSON.stringify(sidebarBack));
 
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character attribute caps');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character attribute caps');
   const attributeCap = await evaluate(`(() => {
     const row = document.querySelector('[data-attr-row="agility"]');
     const limit = row?.querySelector('[data-attr-max]');
@@ -2809,18 +2810,18 @@ async function testFlow() {
     st.character.karmaBalance = 7;
     delete st.character.karmaBase;
     delete st.character.karmaLog;
-    st.ui.activeTab = 'character';
+    st.ui.activeTab = 'journal';
     localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
     return true;
   })()`);
   await send('Page.reload');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'legacy karma migration view');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'legacy karma migration view');
   const migratedKarma = await readKarmaLedger();
   check('Старый ручной запас Кармы при обновлении становится начальным запасом нового журнала и не теряется', legacySeed && migratedKarma.base === 7 && migratedKarma.current === 7 && migratedKarma.earned === 0 && migratedKarma.spent === 0 && migratedKarma.log.length === 0 && migratedKarma.readouts.base === '7' && migratedKarma.readouts.current === '7' && migratedKarma.empty, JSON.stringify(migratedKarma));
 
   await reloadToDemo();
-  await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Karma ledger character view');
+  await click('#mainNav [data-nav="journal"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'Karma ledger character view');
   const karmaStart = await readKarmaLedger();
   check('Журнал Кармы стартует с начального запаса, а «Заработано» и «Потрачено» равны нулю', karmaStart.base === 9 && karmaStart.current === 9 && karmaStart.earned === 0 && karmaStart.spent === 0 && karmaStart.log.length === 0 && karmaStart.readouts.base === '9' && karmaStart.readouts.earned === '0' && karmaStart.readouts.spent === '0' && karmaStart.readouts.current === '9', JSON.stringify(karmaStart));
 
@@ -2876,14 +2877,14 @@ async function testFlow() {
   check('Изменение начального запаса Кармы сразу пересчитывает текущий запас, не теряя журнал', karmaAfterBase.base === 8 && karmaAfterBase.earned === 12 && karmaAfterBase.spent === 0 && karmaAfterBase.current === 20 && karmaAfterBase.log.length === 1 && karmaAfterBase.readouts.base === '8' && karmaAfterBase.readouts.current === '20', JSON.stringify(karmaAfterBase));
 
   await send('Page.reload');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'Karma ledger after reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'Karma ledger after reload');
   const karmaReloaded = await readKarmaLedger();
   check('Журнал Кармы, начальный запас и пересчитанный текущий запас сохраняются после перезагрузки', karmaReloaded.base === 8 && karmaReloaded.earned === 12 && karmaReloaded.spent === 0 && karmaReloaded.current === 20 && karmaReloaded.log.length === 1 && karmaReloaded.rows.length === 1 && karmaReloaded.readouts.current === '20', JSON.stringify(karmaReloaded));
 
   // --- Karma advancement: attributes and active skills by the advancement table ---
   await reloadToDemo();
-  await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character for karma advancement');
+  await click('#mainNav [data-nav="journal"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'character for karma advancement');
   await setValue('[data-num-bind="karmaBase"]', '100', 'change');
   await sleep(180);
   const advancementStart = await evaluate(`(() => {
@@ -2923,7 +2924,7 @@ async function testFlow() {
   await sleep(160);
   await screenshot('105-karma-advancement.png');
   await send('Page.reload');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character after reload with locked advancement');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'character after reload with locked advancement');
   const advancementReloaded = await evaluate(`(() => {
     const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
     const locked = (c.karmaLog || []).filter(entry => entry.locked);
@@ -2982,7 +2983,7 @@ async function testFlow() {
   // --- Lifestyle and metatype costs ---
   await reloadToDemo();
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character for troll lifestyle');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character for troll lifestyle');
   await click('[data-action="toggle-metatype-menu"]');
   await sleep(100);
   await click('.meta-option[data-metatype-id="meta-troll"]');
@@ -2997,7 +2998,7 @@ async function testFlow() {
   check('Уровень жизни тролля учитывает метатип и удваивает базовую плату', trollLife.base.includes('4 000 ¥') && trollLife.total === '4 000 ¥' && trollLife.notes.includes('Тролль') && trollLife.notes.includes('вдвое'), JSON.stringify(trollLife));
   await reloadToDemo();
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character for dwarf lifestyle');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character for dwarf lifestyle');
   await click('[data-action="toggle-metatype-menu"]');
   await sleep(100);
   await click('.meta-option[data-metatype-id="meta-dwarf"]');
@@ -3053,6 +3054,167 @@ async function testFlow() {
   check('Некорректный импорт отклоняется и не портит текущий лист', invalidImport && afterInvalidImport.name === 'Алуна Варела' && afterInvalidImport.heading === 'Алуна Варела' && afterInvalidImport.toasts.includes('Не удалось прочитать'), JSON.stringify(afterInvalidImport));
   await reloadToDemo();
 
+  // --- Final wave: separate Journal/Contacts, completed catalog, global search ---
+  await click('#mainNav [data-nav="journal"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'final Journal view');
+  const finalJournalView = await evaluate(`(() => ({ title: document.querySelector('.view-title')?.textContent.trim() || '', advancement: Boolean(document.getElementById('karmaAdvancementPanel')), ledger: Boolean(document.getElementById('karmaLedgerPanel')), hud: Boolean(document.getElementById('gameHud')), navActive: document.querySelector('#mainNav .nav-item.is-active')?.dataset.nav || '' }))()`);
+  check('«Журнал» стал отдельным разделом: в нём развитие за Карму, журнал Кармы и нюйены', finalJournalView.title === 'Журнал Кармы и развития' && finalJournalView.advancement && finalJournalView.ledger && finalJournalView.hud && finalJournalView.navActive === 'journal', JSON.stringify(finalJournalView));
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'final Dossier view');
+  const finalDossierView = await evaluate(`(() => ({ title: document.querySelector('.view-title')?.textContent.trim() || '', advancement: Boolean(document.getElementById('karmaAdvancementPanel')), ledger: Boolean(document.getElementById('karmaLedgerPanel')), attributes: Boolean(document.querySelector('[data-attr-row="body"]')), name: Boolean(document.querySelector('[data-bind="name"]')), counters: getComputedStyle(document.querySelector('.character-counters-panel')).display }))()`);
+  check('«Досье» отвечает за личность и атрибуты и больше не смешивает строительные счётчики и журнал развития', finalDossierView.title === 'Досье' && !finalDossierView.advancement && !finalDossierView.ledger && finalDossierView.attributes && finalDossierView.name && finalDossierView.counters === 'none', JSON.stringify(finalDossierView));
+  await click('#mainNav [data-nav="contacts"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты'", 'final Contacts view');
+  const finalContactsView = await evaluate(`({ title: document.querySelector('.view-title')?.textContent.trim() || '', rows: document.querySelectorAll('.contact-row').length, hasNotes: Boolean(document.querySelector('textarea[data-bind="notes"]')), addButton: Boolean(document.querySelector('[data-action="add-contact"]')) })`);
+  check('«Контакты» — отдельный раздел со связями и без поля истории; прежние контакты на месте', finalContactsView.title === 'Контакты' && finalContactsView.rows > 0 && !finalContactsView.hasNotes && finalContactsView.addButton, JSON.stringify(finalContactsView));
+  await click('#mainNav [data-nav="notes"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Заметки'", 'final Notes view');
+  const finalNotesView = await evaluate(`({ title: document.querySelector('.view-title')?.textContent.trim() || '', notes: Boolean(document.querySelector('textarea[data-bind="notes"]')), contacts: document.querySelectorAll('.contact-row').length, storyLength: (document.querySelector('textarea[data-bind="notes"]')?.value || '').length })`);
+  check('«Заметки» теперь содержат только историю персонажа, без контактов', finalNotesView.title === 'Заметки' && finalNotesView.notes && finalNotesView.contacts === 0 && finalNotesView.storyLength > 20, JSON.stringify(finalNotesView));
+
+  await click('#mainNav [data-nav="library"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Каталог'", 'final Catalog view');
+  const catalogCoverage = await evaluate(`(() => {
+    const tabs = [...document.querySelectorAll('.lib-tab')].map(tab => ({ id: tab.dataset.tab || '', label: tab.textContent.replace(/\\s+/g, ' ').trim(), role: tab.getAttribute('role') || '', selected: tab.getAttribute('aria-selected') || '' }));
+    const firstPage = document.querySelectorAll('#libraryResults .lib-card').length;
+    const summary = document.querySelector('#libraryResults .lib-summary');
+    return { tabs, firstPage, activeTabs: tabs.filter(tab => tab.selected === 'true').length, summaryRole: summary?.getAttribute('role') || '', summaryLive: summary?.getAttribute('aria-live') || '', lead: document.querySelector('.view-lead')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  const catalogTab = id => catalogCoverage.tabs.find(tab => tab.id === id);
+  check('Единый «Каталог» включает все пропущенные типы: снаряжение, кибердеки, навыки, группы, моды оружия и брони', catalogCoverage.tabs.length === 14 && ['weapon', 'armor', 'gear', 'cyberdecks', 'augments', 'vehicles', 'spells', 'powers', 'qualities', 'skills', 'skillgroups', 'weaponmods', 'armormods'].every(id => catalogTab(id)) && /112/.test(catalogTab('gear').label) && /9/.test(catalogTab('cyberdecks').label) && /80/.test(catalogTab('skills').label) && /15/.test(catalogTab('skillgroups').label) && /53/.test(catalogTab('weaponmods').label) && /7/.test(catalogTab('armormods').label) && catalogCoverage.lead.includes('снаряжение, кибердеки, навыки, группы и модификации'), JSON.stringify({ tabs: catalogCoverage.tabs, lead: catalogCoverage.lead }));
+  check('Вкладки каталога размечены как ARIA tabs, а live-сводка найденного объявляется скринридеру', catalogCoverage.tabs.every(tab => tab.role === 'tab' && (tab.selected === 'true' || tab.selected === 'false')) && catalogCoverage.activeTabs === 1 && catalogCoverage.summaryRole === 'status' && catalogCoverage.summaryLive === 'polite', JSON.stringify({ activeTabs: catalogCoverage.activeTabs, summaryRole: catalogCoverage.summaryRole, summaryLive: catalogCoverage.summaryLive }));
+  await click('.lib-tab[data-tab="gear"]');
+  await waitFor("document.querySelector('.lib-tab.is-active')?.dataset.tab === 'gear'", 'gear catalog tab');
+  await setValue('#librarySearch', 'Первой Помощи', 'input');
+  await waitFor("[...document.querySelectorAll('#libraryResults .lib-card h3')].some(node => node.textContent.trim() === 'Аптечка')", 'library description search finds medkit');
+  const catalogGearSearch = await evaluate(`(() => { const cards = [...document.querySelectorAll('#libraryResults .lib-card')]; const card = cards.find(node => node.querySelector('h3')?.textContent.trim() === 'Аптечка'); return { titles: cards.map(node => node.querySelector('h3')?.textContent.trim() || ''), action: card?.querySelector('button[data-action]')?.dataset.action || '', label: card?.querySelector('button[data-action]')?.textContent.replace(/\\s+/g, ' ').trim() || '', medkits: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.inventory.filter(item => item.name === 'Аптечка').length }; })()`);
+  check('Поиск каталога идёт и по описанию: «Первой Помощи» находит «Аптечку» в разделе снаряжения', catalogGearSearch.titles.includes('Аптечка') && catalogGearSearch.action === 'library-add' && catalogGearSearch.label === 'В лист', JSON.stringify(catalogGearSearch));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#libraryResults .lib-card')].find(node => node.querySelector('h3')?.textContent.trim() === 'Аптечка'); card?.querySelector('[data-action="library-add"]')?.click(); return Boolean(card); })()`);
+  await sleep(160);
+  const finalMedkitAdded = await evaluate(`(() => ({ medkits: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.inventory.filter(item => item.name === 'Аптечка').length, lastToast: [...document.querySelectorAll('.toast')].map(node => node.textContent.trim()).join(' | ') }))()`);
+  check('Позицию нового типа можно добавить в лист прямо из единого каталога: «Аптечка» уходит в инвентарь', finalMedkitAdded.medkits === catalogGearSearch.medkits + 1 && finalMedkitAdded.lastToast.length > 0, JSON.stringify({ before: catalogGearSearch.medkits, after: finalMedkitAdded }));
+  await reloadToDemo();
+
+  // Global command palette: sections, catalog items, rules and keyboard listbox navigation.
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))");
+  await waitFor("!!document.getElementById('searchInput')", 'global search opened with Ctrl+K');
+  await sleep(80);
+  const searchDialog = await evaluate(`(() => { const input = document.getElementById('searchInput'); const results = document.getElementById('searchResults'); const status = document.getElementById('searchStatus'); return { title: document.querySelector('#searchPaletteTitle')?.textContent.trim() || '', focused: document.activeElement === input, role: input?.getAttribute('role') || '', controls: input?.getAttribute('aria-controls') || '', listRole: results?.getAttribute('role') || '', statusRole: status?.getAttribute('role') || '', statusLive: status?.getAttribute('aria-live') || '', topSearch: Boolean(document.querySelector('.topbar-search')) }; })()`);
+  check('Ctrl+K открывает глобальный поиск; поле связано с listbox и live-статусом, на мобильном есть дублирующий пункт в меню «Лист»', searchDialog.title === 'Глобальный поиск' && searchDialog.focused && searchDialog.role === 'combobox' && searchDialog.controls === 'searchResults' && searchDialog.listRole === 'listbox' && searchDialog.statusRole === 'status' && searchDialog.statusLive === 'polite' && searchDialog.topSearch, JSON.stringify(searchDialog));
+  await setValue('#searchInput', 'Аптечка', 'input');
+  await waitFor("!!document.querySelector('#searchResults .search-result')", 'search result for medkit');
+  const searchMedkit = await evaluate(`(() => { const rows = [...document.querySelectorAll('#searchResults .search-result')]; return { count: rows.length, titles: rows.map(row => row.querySelector('.search-result-title')?.textContent.trim() || ''), firstMeta: rows[0]?.querySelector('.search-result-meta')?.textContent.trim() || '', firstSnippet: rows[0]?.querySelector('.search-result-snippet')?.textContent.trim() || '', firstBadge: rows[0]?.querySelector('.badge')?.textContent.trim() || '', status: document.getElementById('searchStatus')?.textContent.trim() || '', activeDesc: document.getElementById('searchInput')?.getAttribute('aria-activedescendant') || '', selected: rows.filter(row => row.getAttribute('aria-selected') === 'true').length, optionIds: rows.map(row => row.id) }; })()`);
+  check('Глобальный поиск находит «Аптечку» в каталоге, показывает источник и описание, отмечает активный результат для listbox', searchMedkit.count >= 1 && searchMedkit.titles[0] === 'Аптечка' && searchMedkit.firstMeta.includes('Уличное снаряжение') && searchMedkit.firstSnippet.length > 20 && searchMedkit.firstBadge === 'Каталог' && searchMedkit.status.includes('Найдено:') && searchMedkit.selected === 1 && searchMedkit.activeDesc === 'search-option-0', JSON.stringify(searchMedkit));
+  await screenshot('107-global-search.png');
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))");
+  await sleep(80);
+  const searchKeyboard = await evaluate(`(() => { const active = document.querySelector('#searchResults .search-result[aria-selected="true"]'); return { activeId: active?.id || '', activeTitle: active?.querySelector('.search-result-title')?.textContent.trim() || '', activeDesc: document.getElementById('searchInput')?.getAttribute('aria-activedescendant') || '', selected: document.querySelectorAll('#searchResults .search-result[aria-selected="true"]').length }; })()`);
+  check('Стрелка вниз перемещает активную опцию listbox и обновляет aria-activedescendant', searchKeyboard.activeId === 'search-option-1' && searchKeyboard.activeDesc === 'search-option-1' && searchKeyboard.selected === 1, JSON.stringify(searchKeyboard));
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))");
+  await sleep(60);
+  await setValue('#searchInput', 'контакт', 'input');
+  await waitFor("[...document.querySelectorAll('#searchResults .search-result .search-result-title')].some(node => node.textContent.trim() === 'Контакты')", 'search result for contacts section');
+  const searchContacts = await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Контакты'); return { title: row?.querySelector('.search-result-title')?.textContent.trim() || '', meta: row?.querySelector('.search-result-meta')?.textContent.trim() || '', badge: row?.querySelector('.badge')?.textContent.trim() || '', index: row?.dataset.index || '' }; })()`);
+  check('Глобальный поиск находит не только предметы, но и разделы листа: «контакт» ведёт в «Контакты»', searchContacts.title === 'Контакты' && searchContacts.badge === 'Раздел' && searchContacts.meta === 'Раздел · Лист', JSON.stringify(searchContacts));
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Контакты'); row?.click(); return Boolean(row); })()`);
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты'", 'global search navigates to contacts');
+  check('Выбор результата-раздела открывает нужный экран и закрывает поиск', await evaluate("!document.getElementById('searchInput') && document.querySelector('.view-title')?.textContent === 'Контакты'"));
+  await click('.topbar-search');
+  await waitFor("!!document.getElementById('searchInput')", 'global search reopened from topbar');
+  await setValue('#searchInput', 'Пороги проверок успеха', 'input');
+  await waitFor("[...document.querySelectorAll('#searchResults .search-result .search-result-title')].some(node => node.textContent.trim() === 'Пороги проверок успеха')", 'search result for GM rule');
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Пороги проверок успеха'); row?.click(); return Boolean(row); })()`);
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма ведущего' && !document.getElementById('searchInput')", 'global search opens GM rule');
+  const searchRuleResult = await evaluate(`({ title: document.querySelector('.view-title')?.textContent.trim() || '', query: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.gmQuery, cards: [...document.querySelectorAll('#gmScreenResults .gm-card-title')].map(node => node.textContent.trim()) })`);
+  check('Один поиск находит правило ширмы ведущего и открывает его карточку', searchRuleResult.title === 'Ширма ведущего' && searchRuleResult.query === 'Пороги проверок успеха' && searchRuleResult.cards.includes('Пороги проверок успеха'), JSON.stringify(searchRuleResult));
+  await click('.topbar-search');
+  await waitFor("!!document.getElementById('searchInput')", 'global search for cyberdeck');
+  await setValue('#searchInput', 'Эрика МЦД-1', 'input');
+  await waitFor("[...document.querySelectorAll('#searchResults .search-result .search-result-title')].some(node => node.textContent.trim() === 'Эрика МЦД-1')", 'search result for cyberdeck');
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#searchResults .search-result')].find(node => node.querySelector('.search-result-title')?.textContent.trim() === 'Эрика МЦД-1'); row?.click(); return Boolean(row); })()`);
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Каталог' && document.querySelector('.lib-tab.is-active')?.dataset.tab === 'cyberdecks' && [...document.querySelectorAll('#libraryResults .lib-card h3')].some(node => node.textContent.trim() === 'Эрика МЦД-1')", 'search result opens catalog cyberdeck');
+  const searchCatalogResult = await evaluate(`({ tab: document.querySelector('.lib-tab.is-active')?.dataset.tab || '', query: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.library.query, cards: [...document.querySelectorAll('#libraryResults .lib-card h3')].map(node => node.textContent.trim()) })`);
+  check('Поиск по каталогу открывает «Каталог» с нужной вкладкой и найденной позицией', searchCatalogResult.tab === 'cyberdecks' && searchCatalogResult.query === 'Эрика МЦД-1' && searchCatalogResult.cards.includes('Эрика МЦД-1'), JSON.stringify(searchCatalogResult));
+  await click('.topbar-search');
+  await waitFor("!!document.getElementById('searchInput')", 'global search paging');
+  await setValue('#searchInput', 'а', 'input');
+  await waitFor("document.querySelectorAll('#searchResults .search-result').length >= 20", 'broad search first page');
+  const searchPagingBefore = await evaluate(`({ rows: document.querySelectorAll('#searchResults .search-result').length, more: document.querySelector('#searchMore [data-action="search-more"]')?.textContent.trim() || '', status: document.getElementById('searchStatus')?.textContent.trim() || '' })`);
+  await click('#searchMore [data-action="search-more"]');
+  await sleep(100);
+  const searchPagingAfter = await evaluate(`({ rows: document.querySelectorAll('#searchResults .search-result').length, more: document.querySelector('#searchMore [data-action="search-more"]')?.textContent.trim() || '' })`);
+  check('Глобальный поиск показывает первые 20 результатов и даёт «Показать ещё» для продолжения выдачи', searchPagingBefore.rows === 20 && searchPagingBefore.more.startsWith('Показать ещё') && searchPagingAfter.rows > searchPagingBefore.rows && searchPagingAfter.rows <= 40, JSON.stringify({ before: searchPagingBefore, after: searchPagingAfter }));
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await waitFor("!document.getElementById('searchInput')", 'global search closed with Escape');
+  await reloadToDemo();
+
+  // Full-sheet print: one operation collects all character sections, expands spoilers and prints on a light theme.
+  await evaluate("window.__origPrint = window.print; window.__printCalls = 0; window.print = function () { window.__printCalls += 1; }; true");
+  await click('.topbar-actions > [data-action="print"]');
+  await waitFor("document.body.classList.contains('print-all-mode') && !!document.getElementById('printSheetRoot')", 'full-sheet print prepared');
+  const fullPrint = await evaluate(`(() => {
+    const root = document.getElementById('printSheetRoot');
+    const sections = [...root.querySelectorAll('.print-section')];
+    const details = [...root.querySelectorAll('details')];
+    return {
+      calls: window.__printCalls,
+      ids: sections.map(section => section.dataset.printView || ''),
+      heading: root.querySelector('.print-sheet-cover h1')?.textContent.trim() || '',
+      sectionCount: sections.length,
+      details: details.length, detailsOpen: details.filter(detailsNode => detailsNode.open).length,
+      journal: Boolean(root.querySelector('[data-print-view="journal"] #karmaAdvancementPanel')),
+      contacts: Boolean(root.querySelector('[data-print-view="contacts"] .contact-row')),
+      notes: Boolean(root.querySelector('[data-print-view="notes"] textarea[data-bind="notes"]')),
+      hudInPrint: Boolean(root.querySelector('#gameHud')),
+      screenDisplay: getComputedStyle(root).display,
+    };
+  })()`);
+  check('Печать всего листа одной операцией собирает 14 разделов персонажа, раскрывает спойлеры и скрывает интерфейс с экрана', fullPrint.calls === 1 && fullPrint.ids.join(',') === 'overview,character,skills,knowledge,qualities,magic,contacts,notes,lifestyle,gear,matrix,augments,vehicles,journal' && fullPrint.heading === 'Алуна Варела' && fullPrint.sectionCount === 14 && fullPrint.details > 5 && fullPrint.detailsOpen === fullPrint.details && fullPrint.journal && fullPrint.contacts && fullPrint.notes && !fullPrint.hudInPrint && fullPrint.screenDisplay === 'none', JSON.stringify(fullPrint));
+  await send('Emulation.setEmulatedMedia', { media: 'print' });
+  const printStyle = await evaluate(`(() => { const root = document.getElementById('printSheetRoot'); const sheet = document.querySelector('.app-shell'); const cover = root.querySelector('.print-sheet-cover h1'); return { rootDisplay: getComputedStyle(root).display, sheetDisplay: getComputedStyle(sheet).display, coverColor: getComputedStyle(cover).color, rootColor: getComputedStyle(root).color, coverSize: Math.round(parseFloat(getComputedStyle(cover).fontSize) || 0) }; })()`);
+  const fullPdf = await send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
+  const fullPdfPath = path.join(SCREENS, 'full-sheet-print.pdf');
+  fs.writeFileSync(fullPdfPath, Buffer.from(fullPdf.data, 'base64'));
+  check('В режиме печати показывается только полный лист на белом фоне с контрастным тёмным текстом; PDF сохраняется', printStyle.rootDisplay === 'block' && printStyle.sheetDisplay === 'none' && printStyle.coverColor === 'rgb(18, 24, 28)' && printStyle.rootColor === 'rgb(18, 24, 28)' && printStyle.coverSize >= 30 && fs.statSync(fullPdfPath).size > 50000, JSON.stringify({ printStyle, pdfBytes: fs.statSync(fullPdfPath).size }));
+  await send('Emulation.setEmulatedMedia', { media: '' });
+  await evaluate("window.dispatchEvent(new Event('afterprint')); window.print = window.__origPrint; delete window.__origPrint; window.__printCalls = 0; true");
+  await sleep(120);
+  const fullPrintCleanup = await evaluate("({ root: Boolean(document.getElementById('printSheetRoot')), mode: document.body.classList.contains('print-all-mode') })");
+  check('После печати временный документ удаляется и не оставляет дублирующихся элементов на странице', !fullPrintCleanup.root && !fullPrintCleanup.mode, JSON.stringify(fullPrintCleanup));
+  await reloadToDemo();
+
+  // Accessibility: focus survives a full render; picker and dice results use live regions.
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills for focus restoration');
+  const focusBefore = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent === 'Скрытность');
+    const input = row?.querySelector('input[data-key="spec"]');
+    if (!input) return null;
+    const before = input.value;
+    input.focus();
+    input.value = before + ' · проверка';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return { uid: input.dataset.uid || '', before, after: input.value };
+  })()`);
+  await sleep(160);
+  const focusAfter = await evaluate(`(() => { const active = document.activeElement; return { tag: active?.tagName || '', arr: active?.dataset?.arr || '', key: active?.dataset?.key || '', uid: active?.dataset?.uid || '', value: active?.value || '', stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.skills.find(skill => skill.uid === active?.dataset?.uid)?.spec || '' }; })()`);
+  check('После полного перерендера при изменении специализации навыка фокус остаётся в том же поле', focusBefore && focusAfter.tag === 'INPUT' && focusAfter.arr === 'skills' && focusAfter.key === 'spec' && focusAfter.uid === focusBefore.uid && focusAfter.value === focusBefore.after && focusAfter.stored === focusBefore.after, JSON.stringify({ before: focusBefore, after: focusAfter }));
+  await click('#mainContent .view-head [data-action="open-picker"]');
+  await waitFor("!!document.getElementById('pickerSearch')", 'picker for live region check');
+  const pickerLive = await evaluate(`(() => { const count = document.getElementById('pickerCount'); return { role: count?.getAttribute('role') || '', live: count?.getAttribute('aria-live') || '', text: count?.textContent.trim() || '' }; })()`);
+  await click('.modal-head [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'picker live region modal closed');
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview for dice live region');
+  await click('.topbar-dice');
+  await waitFor("!!document.getElementById('diceModalTitle')", 'dice modal for live region check');
+  const diceLive = await evaluate(`(() => { const results = document.getElementById('diceResults'); return { role: results?.getAttribute('role') || '', live: results?.getAttribute('aria-live') || '', atomic: results?.getAttribute('aria-atomic') || '' }; })()`);
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'dice live region modal closed');
+  check('Счётчик найденных позиций в пикере и результаты броска размечены как live-регионы', pickerLive.role === 'status' && pickerLive.live === 'polite' && diceLive.role === 'status' && diceLive.live === 'polite' && diceLive.atomic === 'true', JSON.stringify({ pickerLive, diceLive }));
+  await reloadToDemo();
+
   // Desktop print to PDF from the overview
   await click('#mainNav [data-nav="overview"]');
   await waitFor("!!document.querySelector('.hero h1')", 'overview print');
@@ -3089,7 +3251,7 @@ async function testFlow() {
   await click('.sheet-menu-toggle');
   await sleep(100);
   const mobileSheetMenuOpen = await evaluate(`(() => { const menu = document.getElementById('sheetMenu'); const items = [...(menu?.querySelectorAll('.sheet-menu-item') || [])]; return { hidden: menu?.hidden ?? null, expanded: document.querySelector('.sheet-menu-toggle')?.getAttribute('aria-expanded') || '', items: items.map(item => item.textContent.replace(/\\s+/g, ' ').trim()), visibleItems: items.filter(item => item.getBoundingClientRect().height > 0).length, focusedItem: document.activeElement?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
-  check('Меню «Лист» раскрывается по нажатию и показывает текстовые пункты «Импорт листа», «Экспорт листа», «Печать»', mobileSheetMenuOpen.hidden === false && mobileSheetMenuOpen.expanded === 'true' && JSON.stringify(mobileSheetMenuOpen.items) === JSON.stringify(['Импорт листа', 'Экспорт листа', 'Печать']) && mobileSheetMenuOpen.visibleItems === 3 && mobileSheetMenuOpen.focusedItem === 'Импорт листа', JSON.stringify(mobileSheetMenuOpen));
+  check('Меню «Лист» раскрывается по нажатию и показывает текстовые пункты поиска, импорта, экспорта и печати', mobileSheetMenuOpen.hidden === false && mobileSheetMenuOpen.expanded === 'true' && JSON.stringify(mobileSheetMenuOpen.items) === JSON.stringify(['Поиск по листу', 'Импорт листа', 'Экспорт листа', 'Печать']) && mobileSheetMenuOpen.visibleItems === 4 && mobileSheetMenuOpen.focusedItem === 'Поиск по листу', JSON.stringify(mobileSheetMenuOpen));
   await click('#sheetMenu [data-action="export"]');
   await waitFor("!!document.getElementById('exportDialogTitle')", 'mobile export dialog from sheet menu');
   const mobileExportFromMenu = await evaluate("({ title: document.getElementById('exportDialogTitle')?.textContent.trim() || '', menuHidden: document.getElementById('sheetMenu')?.hidden ?? null, filename: document.getElementById('exportFileName')?.value || '' })");
@@ -3154,8 +3316,8 @@ async function testFlow() {
   const mobileSkillsOverflow = await evaluate("document.documentElement.scrollWidth - window.innerWidth");
   check('Таблица навыков на телефоне не ломает страницу', mobileSkillsOverflow <= 1, `переполнение ${mobileSkillsOverflow}px`);
   await screenshot('10-mobile-skills.png');
-  await evaluate("document.querySelector('#mainNav [data-nav=\"notes\"]').click()");
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты и заметки'", 'mobile contacts');
+  await evaluate("document.querySelector('#mainNav [data-nav=\"contacts\"]').click()");
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Контакты'", 'mobile contacts');
   await evaluate("document.querySelector('[data-action=\"add-contact\"]').click()");
   await sleep(200);
   const mobileContacts = await evaluate(`({ overflow: document.documentElement.scrollWidth - window.innerWidth, rows: document.querySelectorAll('.contact-row').length })`);
@@ -3270,14 +3432,14 @@ async function testFlow() {
   await screenshot('38-mobile-creation-complete.png');
 
   await click('.priority-next-step [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'priority next step opens character');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'priority next step opens character');
   await waitFor("(() => { const row = document.querySelector('[data-attr-row=\"body\"]'); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.top < window.innerHeight; })()", 'priority next step lands on attributes');
   const mobileCharacter = await evaluate(`(() => {
     const card = document.querySelector('#characterCounters [data-budget="attributes"]');
     const row = document.querySelector('[data-attr-row="body"]');
     return { title: document.querySelector('.view-title')?.textContent.trim() || '', limit: card?.dataset.budgetLimit || '', used: card?.dataset.budgetUsed || '', nameInput: Boolean(document.querySelector('[data-bind="name"]')), bodyTop: Math.round(row?.getBoundingClientRect().top || -1) };
   })()`);
-  check('Переход «К атрибутам» открывает распределение очков с бюджетом выбранного приоритета и сразу прокручивает к атрибутам', mobileCharacter.title === 'Персонаж' && mobileCharacter.limit === '24' && mobileCharacter.used === '0' && mobileCharacter.nameInput && mobileCharacter.bodyTop >= 0 && mobileCharacter.bodyTop < 844, JSON.stringify(mobileCharacter));
+  check('Переход «К атрибутам» открывает распределение очков с бюджетом выбранного приоритета и сразу прокручивает к атрибутам', mobileCharacter.title === 'Досье' && mobileCharacter.limit === '24' && mobileCharacter.used === '0' && mobileCharacter.nameInput && mobileCharacter.bodyTop >= 0 && mobileCharacter.bodyTop < 844, JSON.stringify(mobileCharacter));
   await setValue('[data-num-bind="attributes.body"]', '5', 'change');
   await sleep(130);
   const mobileAttributeEdit = await evaluate(`(() => {
@@ -3286,6 +3448,8 @@ async function testFlow() {
     return { used: card?.dataset.budgetUsed || '', body: stored.attributes.body, total: document.querySelector('[data-attr-total="body"]')?.textContent.trim() || '', title: document.querySelector('.view-title')?.textContent.trim() || '' };
   })()`);
   check('Ввод базового атрибута на телефоне обновляет бюджет и итог', mobileAttributeEdit.used === '4' && mobileAttributeEdit.body === 5 && mobileAttributeEdit.total === '5', JSON.stringify(mobileAttributeEdit));
+  await evaluate("document.querySelector('#mainNav [data-nav=\"journal\"]').click()");
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'mobile Journal view');
   const mobileKarmaLedger = await evaluate(`(() => {
     const panel = document.getElementById('karmaLedgerPanel');
     const form = panel?.querySelector('.karma-log-form');
@@ -3301,6 +3465,8 @@ async function testFlow() {
     };
   })()`);
   check('На телефоне журнал Кармы складывается в одну колонку, а поля и кнопка не выходят за экран', mobileKarmaLedger.panel && mobileKarmaLedger.overflow <= 1 && mobileKarmaLedger.gridColumns === 1 && mobileKarmaLedger.formColumns === 1 && mobileKarmaLedger.controls === 5 && mobileKarmaLedger.within && mobileKarmaLedger.formWidth > 250 && mobileKarmaLedger.baseField > 200, JSON.stringify(mobileKarmaLedger));
+  await evaluate("document.querySelector('#mainNav [data-nav=\"character\"]').click()");
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'mobile Dossier view for attributes');
   await evaluate("document.querySelector('[data-attr-row=\"body\"]')?.scrollIntoView({ block: 'center' })");
   await sleep(200);
   await screenshot('39-mobile-creation-attributes.png');
@@ -3706,9 +3872,13 @@ async function testFlow() {
   })()`);
   check('Завершение создания переносит расчётные Карму и нюйены, очищает журнал развития, включает HUD и показывает «Отменить»', finishAfter.completed === true && finishAfter.activeTab === 'overview' && finishAfter.karmaBase === finishExpectedKarma && finishAfter.nuyenBalance === finishExpectedNuyen && finishAfter.karmaLog === 0 && finishAfter.playMode && finishAfter.hasHud && finishAfter.toast.includes('Создание завершено') && finishAfter.toast.includes('Отменить'), JSON.stringify({ expected: { karma: finishExpectedKarma, nuyen: finishExpectedNuyen }, finishAfter }));
   await click('#mainNav [data-nav="character"]');
-  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character in game mode after finish');
-  const playModeView = await evaluate(`(() => ({ counters: getComputedStyle(document.querySelector('.character-counters-panel')).display, advancement: getComputedStyle(document.getElementById('karmaAdvancementPanel')).display, hud: Boolean(document.getElementById('gameHud')), bodyPlay: document.body.classList.contains('is-play-mode') }))()`);
-  check('В игровом режиме строительные счётчики скрыты, а блок развития за Карму доступен', playModeView.counters === 'none' && playModeView.advancement !== 'none' && playModeView.hud && playModeView.bodyPlay, JSON.stringify(playModeView));
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'character in game mode after finish');
+  const playModeView = await evaluate(`(() => ({ counters: getComputedStyle(document.querySelector('.character-counters-panel')).display, advancementInDossier: Boolean(document.getElementById('karmaAdvancementPanel')), hud: Boolean(document.getElementById('gameHud')), bodyPlay: document.body.classList.contains('is-play-mode') }))()`);
+  check('В игровом режиме строительные счётчики в «Досье» скрыты, а развитие вынесено из досье в отдельный «Журнал»', playModeView.counters === 'none' && !playModeView.advancementInDossier && playModeView.hud && playModeView.bodyPlay, JSON.stringify(playModeView));
+  await click('#mainNav [data-nav="journal"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'Journal in game mode after finish');
+  const journalModeView = await evaluate(`(() => ({ advancement: getComputedStyle(document.getElementById('karmaAdvancementPanel')).display, ledger: Boolean(document.getElementById('karmaLedgerPanel')), hud: Boolean(document.getElementById('gameHud')), bodyPlay: document.body.classList.contains('is-play-mode') }))()`);
+  check('В игровом режиме блок развития за Карму доступен в «Журнале»', journalModeView.advancement !== 'none' && journalModeView.ledger && journalModeView.hud && journalModeView.bodyPlay, JSON.stringify(journalModeView));
   await click('.toast.has-action [data-action="undo-last"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'finish creation undone');
   const finishUndone = await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); return { completed: st.character.creation.completed, activeTab: st.ui.activeTab, karmaBase: st.character.karmaBase, nuyenBalance: st.character.nuyenBalance, playMode: document.body.classList.contains('is-play-mode'), hasHud: Boolean(document.getElementById('gameHud')) }; })()`);

@@ -162,11 +162,17 @@
     { id: 'all', label: 'Все', kinds: null },
     { id: 'weapon', label: 'Оружие', kinds: ['weapon'] },
     { id: 'armor', label: 'Броня', kinds: ['armor'] },
+    { id: 'gear', label: 'Снаряжение', kinds: ['gearMisc'] },
+    { id: 'cyberdecks', label: 'Кибердеки', kinds: ['cyberdeck'] },
     { id: 'augments', label: 'Аугментации', kinds: AUGMENT_KINDS },
     { id: 'vehicles', label: 'Транспорт', kinds: ['vehicle', 'drone'] },
     { id: 'spells', label: 'Заклинания', kinds: ['spell'] },
     { id: 'powers', label: 'Силы', kinds: ['power'] },
     { id: 'qualities', label: 'Качества', kinds: ['quality'] },
+    { id: 'skills', label: 'Навыки', kinds: ['skill'] },
+    { id: 'skillgroups', label: 'Группы навыков', kinds: ['skillgroup'] },
+    { id: 'weaponmods', label: 'Моды оружия', kinds: ['weaponmod'] },
+    { id: 'armormods', label: 'Моды брони', kinds: ['armormod'] },
   ];
   const MATRIX_GEAR_GROUPS = [
     'Электроника и связь', 'Комлинки', 'Метки и безопасность',
@@ -1519,19 +1525,21 @@
     {
       label: 'Игра',
       items: [
-        { id: 'overview', label: 'Обзор', icon: 'overview' },
+        { id: 'overview', label: 'Стол', icon: 'overview' },
+        { id: 'journal', label: 'Журнал', icon: 'journal' },
         { id: 'creation', label: 'Создание', icon: 'creation' },
       ],
     },
     {
       label: 'Лист',
       items: [
-        { id: 'character', label: 'Персонаж', icon: 'character' },
+        { id: 'character', label: 'Досье', icon: 'character' },
         { id: 'skills', label: 'Навыки', icon: 'skills' },
         { id: 'knowledge', label: 'Знания', icon: 'knowledge' },
         { id: 'qualities', label: 'Качества', icon: 'quality' },
         { id: 'magic', label: 'Магия', icon: 'magic' },
-        { id: 'notes', label: 'Контакты и заметки', icon: 'notes' },
+        { id: 'contacts', label: 'Контакты', icon: 'contacts' },
+        { id: 'notes', label: 'Заметки', icon: 'notes' },
         { id: 'lifestyle', label: 'Уровень жизни', icon: 'home' },
       ],
     },
@@ -1560,6 +1568,8 @@
 
   const ICONS = {
     overview: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    journal: '<path d="M5 4h11l3 3v13H5zM15 4v4h4M8 11h8M8 15h8M8 7h3"/>',
+    contacts: '<circle cx="9" cy="8" r="3"/><path d="M3 20c.4-3.7 2.3-6 6-6s5.6 2.3 6 6M16 5.5a3 3 0 0 1 0 5.8M17 14c2.3.4 3.7 2.4 4 6"/>',
     creation: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="9" r="1"/><circle cx="9" cy="15" r="1"/><circle cx="15" cy="15" r="1"/>',
     character: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.5 3.1-7 8-7s7.4 2.5 8 7"/>',
     skills: '<path d="M4 6h16M4 12h16M4 18h10"/><path d="m18 16 2 2 3-4"/>',
@@ -1707,11 +1717,20 @@
   // -----------------------------------------------------------------------
 
   const BOOKS = Object.fromEntries(DATA.sources.map(book => [book.id, book]));
-  const ALL_CATALOG = [
+  const CORE_CATALOG = [
     ...DATA.weapons, ...DATA.armor, ...DATA.augments, ...DATA.vehicles,
     ...DATA.spells, ...DATA.powers, ...DATA.qualities,
   ];
-  const PICKABLE_CATALOG = [...ALL_CATALOG, ...DATA.skills, ...(DATA.skillGroups || [])];
+  const ALL_CATALOG = [
+    ...CORE_CATALOG,
+    ...(DATA.gearMisc || []),
+    ...(DATA.cyberdecks || []),
+    ...DATA.skills,
+    ...(DATA.skillGroups || []),
+    ...(DATA.weaponMods || []),
+    ...(DATA.armorMods || []),
+  ];
+  const PICKABLE_CATALOG = [...CORE_CATALOG, ...DATA.skills, ...(DATA.skillGroups || [])];
   const LIBRARY_BY_ID = new Map(ALL_CATALOG.map(item => [item.id, item]));
   const PICKABLE_BY_ID = new Map(PICKABLE_CATALOG.map(item => [item.id, item]));
   const AUGMENTS_BY_ID = new Map(DATA.augments.map(item => [item.id, item]));
@@ -2014,6 +2033,21 @@
       if (item.capacity && item.capacity !== '—') output.push(chip('Ёмкость', item.capacity));
       if (item.ratingLabel) output.push(chip('Рейтинг', item.ratingLabel));
       else if (item.isRated) output.push(chip('Рейтинг', `1–${num(item.ratingMax) || 6}`));
+    }
+    if (item.kind === 'cyberdeck') {
+      output.push(chip('Устройство', String(num(item.deviceRating, 0))));
+      output.push(chip('Атака', String(num(item.attack, 0))));
+      output.push(chip('Скрытность', String(num(item.sleaze, 0))));
+      output.push(chip('Обработка', String(num(item.dataProcessing, 0))));
+      output.push(chip('Фаервол', String(num(item.firewall, 0))));
+      output.push(chip('Программы', String(num(item.programs, 0))));
+    }
+    if (item.kind === 'gearMisc' && item.isRated) {
+      output.push(chip('Рейтинг', `1–${num(item.ratingMax) || 6}`));
+    }
+    if (item.kind === 'armormod') {
+      if (item.ratingBased) output.push(chip('Рейтинг', `1–${num(item.ratingMax) || 6}`));
+      if (num(item.capacity, 0) > 0) output.push(chip('Ёмкость', String(num(item.capacity, 0))));
     }
     for (const stat of (item.stats || []).slice(0, limit)) {
       output.push(chip(stat.label, stat.value));
@@ -3019,7 +3053,7 @@
             <p class="example-guide-lead">${esc(example.lead)}</p>
           </div>
           <div class="example-guide-actions">
-            <button class="btn btn-sm" type="button" data-nav="overview">${icon('character')} К обзору</button>
+            <button class="btn btn-sm" type="button" data-nav="overview">${icon('character')} К столу</button>
             <button class="btn btn-sm" type="button" data-action="new-character">${icon('plus')} Новый лист</button>
           </div>
         </div>
@@ -3277,7 +3311,7 @@
         target: `attr:${attr}`, value,
         targetLabel: meta.label, unit: '', valueText: autoBonusValueText({ value, unit: '' }),
         source: 'manual', sourceKind: 'manual', sourceKey: 'manual:attr',
-        sourceName: 'Вручную', sourceDetail: 'Колонка «Бонус» на вкладке «Персонаж»', ruleId: 'manual-attr-bonus',
+        sourceName: 'Вручную', sourceDetail: 'Колонка «Бонус» на вкладке «Досье»', ruleId: 'manual-attr-bonus',
       });
     }
     for (const [key, label] of MANUAL_ADJUSTMENT_EFFECTS) {
@@ -3288,7 +3322,7 @@
         target: key, value,
         targetLabel: meta.label, unit: meta.unit, valueText: autoBonusValueText({ value, unit: meta.unit }),
         source: 'manual', sourceKind: 'manual', sourceKey: 'manual:adjustments',
-        sourceName: label, sourceDetail: 'Блок «Корректировки» на вкладке «Персонаж»', ruleId: `manual-${key}`,
+        sourceName: label, sourceDetail: 'Блок «Корректировки» на вкладке «Досье»', ruleId: `manual-${key}`,
       });
     }
     return effects;
@@ -4059,7 +4093,7 @@
       { key: 'spells', label: 'Заклинания', detail: `${(ch.spells || []).length} × 5 Кармы`, cost: spellCost, action: 'magic', actionLabel: 'К магии' },
       { key: 'powers', label: 'Силы адепта', detail: type === 'mystic' ? `${fmtAuto(powerPoints, 2)} ОС × 5 Кармы` : type === 'adept' ? `${fmtAuto(powerPoints, 2)} ОС в пределах Магии` : 'Нет пути адепта', cost: powerCost, action: 'magic', actionLabel: 'К магии' },
       { key: 'gear', label: 'Снаряжение', detail: `${fmtMoney(nuyenSpent)} → ${fmt(gearKarma)} Кармы`, cost: gearKarma, action: 'gear', actionLabel: 'К снаряжению' },
-      { key: 'contacts', label: 'Контакты', detail: `${contactTotal} из ${contactFree} бесплатных`, cost: contactKarma, action: 'notes', actionLabel: 'К контактам' },
+      { key: 'contacts', label: 'Контакты', detail: `${contactTotal} из ${contactFree} бесплатных`, cost: contactKarma, action: 'contacts', actionLabel: 'К контактам' },
     ];
     const total = lines.reduce((sum, line) => sum + line.cost, 0);
     const remaining = POINT_BUY_TOTAL - total;
@@ -4408,7 +4442,7 @@
       { key: 'spells', label: 'Заклинания', detail: `${(character.spells || []).length} × 5 Кармы`, cost: spellCost, action: 'magic', actionLabel: 'К магии' },
       { key: 'powers', label: 'Силы адепта', detail: type === 'mystic' ? `${fmtAuto(powerPoints, 2)} ОС × 5 Кармы` : type === 'adept' ? `${fmtAuto(powerPoints, 2)} ОС в пределах Магии` : 'Нет пути адепта', cost: powerCost, action: 'magic', actionLabel: 'К магии' },
       { key: 'gear', label: 'Снаряжение', detail: `${fmtMoney(nuyenSpent)} → ${fmt(gearKarma)} Кармы`, cost: gearKarma, action: 'gear', actionLabel: 'К снаряжению' },
-      { key: 'contacts', label: 'Контакты', detail: `${contactTotal} из ${contactFree} бесплатных`, cost: contactKarma, action: 'notes', actionLabel: 'К контактам' },
+      { key: 'contacts', label: 'Контакты', detail: `${contactTotal} из ${contactFree} бесплатных`, cost: contactKarma, action: 'contacts', actionLabel: 'К контактам' },
     ];
     const total = lines.reduce((sum, line) => sum + line.cost, 0);
     return {
@@ -5470,6 +5504,41 @@
     }
   }
 
+  function renderJournal() {
+    const ch = state.character;
+    const karmaSummary = karmaLedgerSummary(ch);
+    return `
+      ${viewHead('Журнал', 'Журнал Кармы и развития', 'Единый учёт Кармы, нюйенов и повышений рейтингов. Начисления и траты ведутся в одном журнале; развитие списывает Карму защищёнными записями и сразу меняет рейтинг.', `<button class="btn" type="button" data-nav="overview">${icon('overview')} К столу</button><button class="btn" type="button" data-nav="character">${icon('character')} К досье</button>`)}
+        ${advancementPanelHtml()}
+        <section class="panel mt-16" id="karmaLedgerPanel">
+        <div class="panel-head">
+          <div><h2>Карма и средства</h2><p>Карма ведётся журналом: начальный запас + начисления − траты. «Заработано» и «Потрачено» считаются из журнала, текущий запас пересчитывается сразу. Нюйены вносятся вручную.</p></div>
+        </div>
+        <div class="panel-body">
+          <div class="form-grid karma-ledger-grid">
+            ${numberField('Начальный запас Кармы', 'karmaBase', karmaSummary.base, 'min="0" step="1"')}
+            <label class="field"><span class="field-label">Заработано</span><input class="input" data-karma-readout="earned" value="${esc(fmt(karmaSummary.earned))}" readonly aria-readonly="true"></label>
+            <label class="field"><span class="field-label">Потрачено</span><input class="input" data-karma-readout="spent" value="${esc(fmt(karmaSummary.spent))}" readonly aria-readonly="true"></label>
+            <label class="field karma-current-field"><span class="field-label">Текущий запас Кармы</span><input class="input" data-karma-readout="current" value="${esc(fmt(karmaSummary.current))}" readonly aria-readonly="true"></label>
+          </div>
+          <p class="save-note">Начальный запас — Карма, которая уже была у персонажа до начала журнала. Начисления и списания меняют текущий запас; запись журнала можно удалить крестиком.</p>
+          <div class="karma-log-form">
+            <label class="field"><span class="field-label">Операция</span><select class="input" id="karmaLogType"><option value="earned">Начисление</option><option value="spent">Списание</option></select></label>
+            <label class="field"><span class="field-label">Сумма Кармы</span><input class="input" id="karmaLogAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="25"></label>
+            <label class="field"><span class="field-label">Дата</span><input class="input" id="karmaLogDate" type="date" value="${esc(karmaTodayIso())}"></label>
+            <label class="field karma-log-note-field"><span class="field-label">Комментарий</span><input class="input" id="karmaLogNote" type="text" placeholder="Сессия, награда, покупка…" autocomplete="off"></label>
+            <button class="btn btn-primary" type="button" data-action="add-karma-log">${icon('plus')} Добавить в журнал</button>
+          </div>
+          <div class="karma-log-head"><h3>Журнал Кармы <span class="badge">${karmaSummary.entries}</span></h3><span class="save-note">Сначала новые. Удаление записи пересчитывает итог.</span></div>
+          <div class="karma-log-list" id="karmaLogList">${karmaLogListHtml(ch)}</div>
+          <div class="form-grid mt-16">
+            ${numberField('Текущие нюйены', 'nuyenBalance', ch.nuyenBalance, 'min="0" step="1"')}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   function renderCharacter() {
     const ch = state.character;
     const meta = currentMetatype();
@@ -5487,7 +5556,7 @@
     const countersNote = plan.method === 'life'
       ? `Бюджет Модулей Жизни: ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы; возраст — ${plan.age ? `${fmt(plan.age)} лет` : 'не определён'}. Добор за остаток Кармы учитывается в реестре на вкладке «Создание».`
       : plan.method === 'pointbuy'
-        ? `Израсходовано ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы. Покупки — в разделах «Персонаж», «Умения», «Качества», «Магия», «Снаряжение» и «Контакты».`
+        ? `Израсходовано ${fmt(plan.spent)} из ${fmt(plan.budget)} Кармы. Покупки — в разделах «Досье», «Умения», «Качества», «Магия», «Снаряжение» и «Контакты».`
         : 'Компактные счётчики по назначенным приоритетам. Матрица и выбор типа персонажа — на вкладке «Создание».';
     const countersButton = plan.method === 'life' ? 'К модулям жизни' : plan.method === 'pointbuy' ? 'К реестру покупок' : 'К приоритетам';
 
@@ -5527,7 +5596,7 @@
       </div>`;
 
     return `
-      ${viewHead('Досье', 'Персонаж', 'Имя, метатип, атрибуты и поправки. Всё, что вы меняете здесь, сразу пересчитывает производные показатели.', `<button class="btn" type="button" data-nav="overview">${icon('overview')} К обзору</button><button class="btn" type="button" data-nav="library">${icon('library')} Библиотека</button>`)}
+      ${viewHead('Досье', 'Досье', 'Имя, метатип, атрибуты и поправки. Всё, что вы меняете здесь, сразу пересчитывает производные показатели.', `<button class="btn" type="button" data-nav="overview">${icon('overview')} К столу</button><button class="btn" type="button" data-nav="journal">${icon('journal')} Журнал</button><button class="btn" type="button" data-nav="library">${icon('library')} Каталог</button>`)}
       <div id="characterWarnings">${warningBox(warnings)}</div>
       <section class="panel">
         <div class="panel-head">
@@ -5587,34 +5656,6 @@
           <div class="form-grid mt-16">
             <label class="field"><span class="field-label">Традиция / путь</span><input class="input" type="text" data-bind="tradition" value="${esc(ch.tradition)}" placeholder="Например, городское шаманство" autocomplete="off"></label>
             <label class="field"><span class="field-label">Дух-наставник / тотем</span><input class="input" type="text" data-bind="mentor" value="${esc(ch.mentor)}" placeholder="Например, Крыса в переулках" autocomplete="off"></label>
-          </div>
-        </div>
-      </section>
-
-        ${advancementPanelHtml()}
-        <section class="panel mt-16" id="karmaLedgerPanel">
-        <div class="panel-head">
-          <div><h2>Карма и средства</h2><p>Карма ведётся журналом: начальный запас + начисления − траты. «Заработано» и «Потрачено» считаются из журнала, текущий запас пересчитывается сразу. Нюйены вносятся вручную.</p></div>
-        </div>
-        <div class="panel-body">
-          <div class="form-grid karma-ledger-grid">
-            ${numberField('Начальный запас Кармы', 'karmaBase', karmaSummary.base, 'min="0" step="1"')}
-            <label class="field"><span class="field-label">Заработано</span><input class="input" data-karma-readout="earned" value="${esc(fmt(karmaSummary.earned))}" readonly aria-readonly="true"></label>
-            <label class="field"><span class="field-label">Потрачено</span><input class="input" data-karma-readout="spent" value="${esc(fmt(karmaSummary.spent))}" readonly aria-readonly="true"></label>
-            <label class="field karma-current-field"><span class="field-label">Текущий запас Кармы</span><input class="input" data-karma-readout="current" value="${esc(fmt(karmaSummary.current))}" readonly aria-readonly="true"></label>
-          </div>
-          <p class="save-note">Начальный запас — Карма, которая уже была у персонажа до начала журнала. Начисления и списания меняют текущий запас; запись журнала можно удалить крестиком.</p>
-          <div class="karma-log-form">
-            <label class="field"><span class="field-label">Операция</span><select class="input" id="karmaLogType"><option value="earned">Начисление</option><option value="spent">Списание</option></select></label>
-            <label class="field"><span class="field-label">Сумма Кармы</span><input class="input" id="karmaLogAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="25"></label>
-            <label class="field"><span class="field-label">Дата</span><input class="input" id="karmaLogDate" type="date" value="${esc(karmaTodayIso())}"></label>
-            <label class="field karma-log-note-field"><span class="field-label">Комментарий</span><input class="input" id="karmaLogNote" type="text" placeholder="Сессия, награда, покупка…" autocomplete="off"></label>
-            <button class="btn btn-primary" type="button" data-action="add-karma-log">${icon('plus')} Добавить в журнал</button>
-          </div>
-          <div class="karma-log-head"><h3>Журнал Кармы <span class="badge">${karmaSummary.entries}</span></h3><span class="save-note">Сначала новые. Удаление записи пересчитывает итог.</span></div>
-          <div class="karma-log-list" id="karmaLogList">${karmaLogListHtml(ch)}</div>
-          <div class="form-grid mt-16">
-            ${numberField('Текущие нюйены', 'nuyenBalance', ch.nuyenBalance, 'min="0" step="1"')}
           </div>
         </div>
       </section>
@@ -6045,8 +6086,8 @@
     const sum10 = plan.sum10;
     const methodLabel = creationMethodLabel(c.method);
     const lead = sum10
-      ? 'Потратьте 10 очков на приоритеты A–E: A = 4, B = 3, C = 2, D = 1, E = 0. Буквы можно повторять. Счётчики распределения и баланс Кармы — на вкладке «Персонаж».'
-      : 'Распределите A–E между пятью колонками. Счётчики распределения и баланс Кармы переехали на вкладку «Персонаж» — они пересчитываются по текущему листу.';
+      ? 'Потратьте 10 очков на приоритеты A–E: A = 4, B = 3, C = 2, D = 1, E = 0. Буквы можно повторять. Счётчики распределения и баланс Кармы — на вкладке «Досье».'
+      : 'Распределите A–E между пятью колонками. Счётчики распределения и баланс Кармы переехали на вкладку «Досье» — они пересчитываются по текущему листу.';
 
     return `
       ${viewHead('Конструктор', 'Создание по приоритетам', lead, `<button class="btn" type="button" data-action="reset-creation-plan" ${hasPlan ? '' : 'disabled'}>${icon('close')} Сбросить приоритеты</button>`)}
@@ -6081,7 +6122,7 @@
           <div class="priority-mobile">${priorityMobileHtml(plan)}</div>
           <div class="priority-scroll">${priorityMatrixHtml(plan)}</div>
           ${plan.complete ? `<div class="priority-next-step">
-            <span><strong>${sum10 ? '10 очков приоритетов распределены.' : 'Приоритеты расставлены.'}</strong> Теперь распределите очки атрибутов, умений и ресурсов на вкладке «Персонаж».</span>
+            <span><strong>${sum10 ? '10 очков приоритетов распределены.' : 'Приоритеты расставлены.'}</strong> Теперь распределите очки атрибутов, умений и ресурсов на вкладке «Досье».</span>
             <button class="btn btn-primary" type="button" data-nav="character" data-jump="attributes">К атрибутам ${icon('arrow')}</button>
           </div>` : ''}
           <p class="save-note" style="margin:12px 2px 0">${sum10 ? 'Буквы приоритетов можно повторять; каждая категория выбрана один раз, сумма — ровно 10 очков.' : 'Буквы приоритетов не повторяются.'} У приоритета метатипа в скобках — очки специальных атрибутов; для метавариантов, метаразумных и оборотней также указана доплата Кармой.</p>
@@ -6575,7 +6616,7 @@
       ${viewHead('Характер и цена', 'Качества', 'Достоинства тратят Карму, недостатки возвращают её персонажу. Стоимость фиксирована по книге; для качеств с уровнями или вариантами выберите подходящий в карточке. Добавляйте качества кнопками в нужной колонке — достоинства и недостатки не смешиваются.')}
       <section class="panel">
         <div class="panel-head">
-          <div><h2>Баланс качеств</h2><p>Достоинства: <strong class="value-acid">−${fmt(positive)} Кармы</strong>. Недостатки: <strong style="color:var(--pink)">+${fmt(negative)} Кармы</strong>. Эти числа справочные: итоговый бюджет Кармы — на вкладке «Персонаж».</p></div>
+          <div><h2>Баланс качеств</h2><p>Достоинства: <strong class="value-acid">−${fmt(positive)} Кармы</strong>. Недостатки: <strong style="color:var(--pink)">+${fmt(negative)} Кармы</strong>. Эти числа справочные: итоговый бюджет Кармы — на вкладке «Досье».</p></div>
           <span class="badge ${positive > negative ? 'amber' : 'acid'}">${positive > negative ? 'нужно покрыть Кармой' : 'есть запас'}</span>
         </div>
         <div class="panel-body">
@@ -7269,7 +7310,7 @@
       : '<span class="badge amber">Недоступно для этого пути</span>';
     const topPanel = `<section class="panel">
       <div class="panel-head">
-        <div><h2>Магический профиль</h2><p>Рейтинг Магии задаётся на вкладке «Персонаж». Здесь хранятся заклинания, известные формулы и силы адепта.</p></div>
+        <div><h2>Магический профиль</h2><p>Рейтинг Магии задаётся на вкладке «Досье». Здесь хранятся заклинания, известные формулы и силы адепта.</p></div>
       </div>
       <div class="panel-body">
         <div class="magic-top">
@@ -7280,7 +7321,7 @@
           </div>
           <div class="magic-summary"><span class="micro">Очки силы</span><strong>${fmtAuto(d.powerPoints, 2)}${magic ? ` / ${fmt(magic)}` : ''}</strong><small>${magic ? 'по ценам выбранных сил' : 'сначала задайте Магию'}</small></div>
         </div>
-        ${magic <= 0 ? `<div class="warning-box">${icon('info')}<div>Магия сейчас равна 0. Поставьте рейтинг Магии в разделе «Персонаж», если персонаж — адепт, маг или мистический адепт. Ниже можно заранее заполнить заклинания и силы.</div></div>` : ''}
+        ${magic <= 0 ? `<div class="warning-box">${icon('info')}<div>Магия сейчас равна 0. Поставьте рейтинг Магии в разделе «Досье», если персонаж — адепт, маг или мистический адепт. Ниже можно заранее заполнить заклинания и силы.</div></div>` : ''}
         ${magicReduced ? `<div class="warning-box">${icon('info')}<div>Импланты снизили Сущность, поэтому эффективная Магия уменьшена с ${fmt(ch.magic)} до ${fmt(magic)} (каждый потерянный полный пункт Сущности отнимает 1 Магии/Резонанса).</div></div>` : ''}
       </div>
     </section>`;
@@ -7290,7 +7331,7 @@
         ${viewHead('Практики маны', 'Магия', 'Заклинания, формулы и силы адепта. Раздел можно заполнить заранее, но производные расчёты требуют рейтинга Магии.', `<button class="btn" type="button" data-nav="character">${icon('character')} Задать Магию</button>`)}
         ${pathNotice}
         ${topPanel}
-        <section class="panel mt-16"><div class="panel-body">${emptyState('magic', 'Магия пока не активна', 'Откройте вкладку «Персонаж» и установите рейтинг Магии, если персонаж пробуждённый. После этого добавьте заклинания из Street Grimoire или силы адепта.', `<button class="btn btn-sm btn-primary" type="button" data-nav="character">Перейти к атрибутам</button>`)}</div></section>`;
+        <section class="panel mt-16"><div class="panel-body">${emptyState('magic', 'Магия пока не активна', 'Откройте вкладку «Досье» и установите рейтинг Магии, если персонаж пробуждённый. После этого добавьте заклинания из Street Grimoire или силы адепта.', `<button class="btn btn-sm btn-primary" type="button" data-nav="character">Перейти к атрибутам</button>`)}</div></section>`;
     }
 
     const spellsPanel = `<section class="panel">
@@ -7460,29 +7501,32 @@
     </div>`;
   }
 
+  function renderContacts() {
+    const ch = state.character;
+    return `
+      ${viewHead('Между бегами', 'Контакты', 'Связи персонажа: Связи — влияние и доступность контакта, Лояльность — готовность помочь. Контакты живут отдельно от истории и заметок.', `<button class="btn btn-primary" type="button" data-action="add-contact">${icon('plus')} Добавить контакт</button>`)}
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2>Связи <span class="badge">${ch.contacts.length}</span></h2><p>Связи и Лояльность можно менять прямо в карточке контакта.</p></div>
+        </div>
+        <div class="panel-body flush">
+          ${ch.contacts.length ? ch.contacts.map(contactRowHtml).join('') : emptyState('contacts', 'Контактов пока нет', 'Фиксер, уличный док, торговец информацией — добавьте тех, к кому персонаж может обратиться.', `<button class="btn btn-sm" type="button" data-action="add-contact">${icon('plus')} Добавить контакт</button>`)}
+        </div>
+      </section>`;
+  }
+
   function renderNotes() {
     const ch = state.character;
     return `
-      ${viewHead('Между бегами', 'Контакты и заметки', 'История персонажа, цели, долги и связи. Контакты хранятся отдельно, чтобы не искать их среди длинного текста.')}
-      <div class="grid grid-main-side">
-        <section class="panel">
-          <div class="panel-head">
-            <div><h2>История и заметки</h2><p>Всё, что не влезло в поля листа: предыстория, отношения, планы, подозрения.</p></div>
-          </div>
-          <div class="panel-body">
-            <textarea class="input" data-bind="notes" rows="16" placeholder="Кто этот бегущий? Откуда он? Чего хочет? Кому должен?" aria-label="Заметки персонажа">${esc(ch.notes)}</textarea>
-          </div>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <div><h2>Контакты <span class="badge">${ch.contacts.length}</span></h2><p>Связи — влияние и доступность контакта, Лояльность — готовность помочь.</p></div>
-            <button class="btn btn-sm" type="button" data-action="add-contact">${icon('plus')} Добавить</button>
-          </div>
-          <div class="panel-body flush">
-            ${ch.contacts.length ? ch.contacts.map(contactRowHtml).join('') : emptyState('notes', 'Контактов пока нет', 'Фиксер, уличный док, торговец информацией — добавьте тех, к кому персонаж может обратиться.', `<button class="btn btn-sm" type="button" data-action="add-contact">${icon('plus')} Добавить контакт</button>`)}
-          </div>
-        </section>
-      </div>`;
+      ${viewHead('История', 'Заметки', 'Предыстория, отношения, планы и подозрения — всё, что не влезло в поля листа. Контакты ведутся в отдельном разделе.')}
+      <section class="panel">
+        <div class="panel-head">
+          <div><h2>История и заметки</h2><p>Текст сохраняется автоматически и доступен целиком в многострочном поле.</p></div>
+        </div>
+        <div class="panel-body">
+          <textarea class="input" data-bind="notes" rows="16" placeholder="Кто этот бегущий? Откуда он? Чего хочет? Кому должен?" aria-label="Заметки персонажа">${esc(ch.notes)}</textarea>
+        </div>
+      </section>`;
   }
 
   // -----------------------------------------------------------------------
@@ -7594,6 +7638,7 @@
   const KIND_ORDER = {
     weapon: 0, armor: 1, cyberware: 2, bioware: 3, nanoware: 4, geneware: 5, drug: 6,
     vehicle: 7, drone: 8, spell: 9, power: 10, quality: 11,
+    skill: 12, skillgroup: 13, cyberdeck: 14, gearMisc: 15, weaponmod: 16, armormod: 17,
   };
 
   function sortCatalog(items, tabId = 'all') {
@@ -7643,7 +7688,7 @@
       if (lib.book !== 'all' && item.book !== lib.book) return false;
       if (lib.group !== 'all' && (item.group || '') !== lib.group) return false;
       if (!query) return true;
-      return norm(`${item.name} ${item.group || ''} ${item.source || ''} ${kindLabel(item.kind)}`).includes(query);
+      return norm(`${item.name} ${item.group || ''} ${item.source || ''} ${kindLabel(item.kind)} ${item.summary || ''} ${item.costLabel || ''}`).includes(query);
     }), tab.id);
   }
 
@@ -7651,11 +7696,42 @@
     if (item.kind === 'quality') return state.character.qualities.some(entry => entry.catalogId === item.id || norm(entry.name) === norm(item.name));
     if (item.kind === 'spell') return state.character.spells.some(entry => entry.catalogId === item.id);
     if (item.kind === 'power') return state.character.powers.some(entry => entry.catalogId === item.id);
+    if (item.kind === 'skill') return state.character.skills.some(entry => entry.catalogId === item.id || norm(entry.name) === norm(item.name));
+    if (item.kind === 'skillgroup') return state.character.skillGroups.some(entry => entry.catalogId === item.id || norm(entry.name) === norm(item.name));
+    if (item.kind === 'cyberdeck') return state.character.cyberdecks.some(entry => entry.catalogId === item.id);
     return false;
+  }
+
+  function addLibraryItemFromButton(itemId) {
+    const item = LIBRARY_BY_ID.get(itemId) || PICKABLE_BY_ID.get(itemId);
+    if (!item) return;
+    if (item.kind === 'gearMisc') {
+      addInventoryItemFromCatalog(item.id, item.isRated ? 1 : null, null);
+      showToast(`«${item.name}» добавлено в инвентарь`);
+      return;
+    }
+    if (item.kind === 'cyberdeck') {
+      addCyberdeckFromCatalog(item.id);
+      if (state.ui.activeTab === 'library') renderView(true);
+      return;
+    }
+    if (item.kind === 'weaponmod' || item.kind === 'armormod') {
+      state.ui.gearTab = item.kind === 'weaponmod' ? 'weapons' : 'armor';
+      saveState();
+      navigateTo('gear');
+      showToast(item.kind === 'weaponmod' ? 'Модификация устанавливается в редакторе карточки оружия' : 'Модификация устанавливается в карточке брони', 'info', 4600);
+      return;
+    }
+    addCatalogFromButton(item.id);
   }
 
   function libraryCardHtml(item) {
     const added = isUniqueKindAdded(item);
+    const manualInstall = item.kind === 'weaponmod' || item.kind === 'armormod';
+    const libraryAction = manualInstall || item.kind === 'gearMisc' || item.kind === 'cyberdeck' ? 'library-add' : 'picker-add';
+    const actionLabel = manualInstall ? 'К снаряжению' : added ? 'Уже в листе' : 'В лист';
+    const actionIcon = manualInstall ? 'gear' : added ? 'check' : 'plus';
+    const actionClass = manualInstall || added ? '' : 'btn-primary';
     return `<article class="lib-card">
       <div class="lib-card-top">
         <div class="chip-row">${itemKindBadge(item)}${sourceBadge(item)}</div>
@@ -7665,7 +7741,7 @@
       <div class="stat-chips">${catalogChips(item, 6)}</div>
       <div class="lib-card-bottom">
         <span class="cost">${esc(catalogPrice(item))}</span>
-        <button class="btn btn-sm ${added ? '' : 'btn-primary'}" type="button" data-action="picker-add" data-id="${esc(item.id)}">${icon(added ? 'check' : 'plus')} ${added ? 'Уже в листе' : 'В лист'}</button>
+        <button class="btn btn-sm ${actionClass}" type="button" data-action="${libraryAction}" data-id="${esc(item.id)}"${item.kind === 'cyberdeck' && added ? ' disabled' : ''}>${icon(actionIcon)} ${actionLabel}</button>
       </div>
     </article>`;
   }
@@ -7679,7 +7755,7 @@
       return `<div class="lib-summary"><span class="lib-count">Найдено: <strong style="color:var(--text)">0</strong></span></div>
         ${emptyState('search', 'По этому запросу ничего нет', 'Попробуйте другое название, смените источник или подтип. В библиотеке ищутся русские названия, группы и названия книг.')}`;
     }
-    return `<div class="lib-summary">
+    return `<div class="lib-summary" role="status" aria-live="polite">
       <span class="lib-count">Найдено: <strong>${fmt(filtered.length)}</strong> ${plural(filtered.length, ['позиция', 'позиции', 'позиций'])}</span>
       <span class="lib-count">Показано: ${visible.length}</span>
     </div>
@@ -7797,14 +7873,14 @@
     const lib = state.ui.library;
     const tab = libraryTabConfig();
     const counts = Object.fromEntries(LIB_TABS.map(item => [item.id, libraryBaseItems(item).length]));
-    const tabsHtml = LIB_TABS.map(item => `<button class="lib-tab ${item.id === tab.id ? 'is-active' : ''}" type="button" data-action="library-tab" data-tab="${item.id}">${esc(item.label)} <span>${counts[item.id]}</span></button>`).join('');
+    const tabsHtml = LIB_TABS.map(item => `<button class="lib-tab ${item.id === tab.id ? 'is-active' : ''}" type="button" role="tab" aria-selected="${item.id === tab.id ? 'true' : 'false'}" data-action="library-tab" data-tab="${item.id}">${esc(item.label)} <span>${counts[item.id]}</span></button>`).join('');
     const books = libraryBookValues(tab);
     const emptyBookSelect = books.length ? '' : '<option value="all">Все источники</option>';
     const bookOptions = `<option value="all"${lib.book === 'all' ? ' selected' : ''}>Все источники</option>` + books.map(book => `<option value="${esc(book.id)}"${lib.book === book.id ? ' selected' : ''}>${esc(book.short)}</option>`).join('') + emptyBookSelect;
     const groups = libraryGroupValues(tab);
     const groupOptions = `<option value="all"${lib.group === 'all' ? ' selected' : ''}>Все подтипы</option>` + groups.map(group => `<option value="${esc(group)}"${lib.group === group ? ' selected' : ''}>${esc(group)}</option>`).join('');
     return `
-      ${viewHead('Справочник', 'Каталог', `${fmt(ALL_CATALOG.length)} ${plural(ALL_CATALOG.length, ['позиция', 'позиции', 'позиций'])} из семи книг: оружие и броня, аугментации, транспорт, заклинания, силы и качества. Ищите по названию и добавляйте нужное в лист.`)}
+      ${viewHead('Справочник', 'Каталог', `${fmt(ALL_CATALOG.length)} ${plural(ALL_CATALOG.length, ['позиция', 'позиции', 'позиций'])} из семи книг: оружие и броня, импланты, транспорт, заклинания, силы, качества, снаряжение, кибердеки, навыки, группы и модификации. Поиск идёт по названию, группе, источнику и описанию.`)}
       <section class="panel">
         <div class="panel-body">
           <div class="lib-tabs" role="tablist" aria-label="Категории библиотеки">${tabsHtml}</div>
@@ -7848,6 +7924,7 @@
     diceModalState = null;
     pendingImport = null;
     exportModalState = null;
+    searchState = null;
     if (lastFocusedBeforeModal && lastFocusedBeforeModal.isConnected) {
       lastFocusedBeforeModal.focus({ preventScroll: true });
     } else {
@@ -7889,6 +7966,7 @@
 
   let pickerState = null;
   let pendingImport = null;
+  let searchState = null;
   let pendingAddState = null;
   let weaponModalState = null;
   let inventoryModalState = null;
@@ -7998,7 +8076,7 @@
             <div class="input-wrap picker-search">${icon('search')}<input class="input" id="pickerSearch" type="search" placeholder="Поиск по названию, подтипу или книге…" value="${esc(s.query)}" autocomplete="off" aria-label="Поиск по каталогу"></div>
             ${controls.join('')}
           </div>
-          <div class="picker-summary"><span id="pickerCount">Найдено: ${found} из ${total}</span><span>Доступно: ${total}</span></div>
+          <div class="picker-summary"><span id="pickerCount" role="status" aria-live="polite">Найдено: ${found} из ${total}</span><span>Доступно: ${total}</span></div>
           <div class="picker-list" id="pickerResults">${pickerResultsHtml()}</div>
         </div>
       </section>
@@ -9141,7 +9219,7 @@
     const d = getDerived();
     const info = spellCastingInfo(spell, d);
     if (info.magic <= 0) {
-      showToast('Магия равна 0 — сначала задайте рейтинг Магии на вкладке «Персонаж».', 'info');
+      showToast('Магия равна 0 — сначала задайте рейтинг Магии на вкладке «Досье».', 'info');
       return;
     }
     if (info.blocked) {
@@ -9241,7 +9319,7 @@
             ${initiative ? '' : `<button class="btn" type="button" data-action="reroll-failed" ${s.rolled ? '' : 'disabled'}>Перебросить неудачные</button>
             <button class="btn" type="button" data-action="reroll-all">Перебросить всё</button>`}
           </div>
-          <div id="diceResults">${diceResultHtml()}</div>
+          <div id="diceResults" role="status" aria-live="polite" aria-atomic="true">${diceResultHtml()}</div>
         </div>
         <div class="modal-footer">
           <span class="save-note" style="margin-right:auto">${initiative ? 'Кубики инициативы складываются; Грань как ресурс здесь не списывается.' : spell ? 'Пул и параметры заклинания рассчитаны по листу и каталогу; ситуативные модификаторы и поддержание добавляйте вручную. Грань как ресурс не списывается.' : s.context ? 'Это бросок пула с обзора: ситуативные модификаторы и защита цели не учитываются.' : 'Грань как ресурс здесь не списывается — это свободный калькулятор бросков.'}</span>
@@ -10384,7 +10462,7 @@
     if (view === 'augments') return ch.augments.length;
     if (view === 'magic') return ch.spells.length + ch.powers.length;
     if (view === 'vehicles') return ch.vehicles.length;
-    if (view === 'notes') return ch.contacts.length;
+    if (view === 'contacts') return ch.contacts.length;
     if (view === 'library') return ALL_CATALOG.length;
     return null;
   }
@@ -10466,6 +10544,7 @@
 
   const VIEW_RENDERERS = {
     overview: renderOverview,
+    journal: renderJournal,
     character: renderCharacter,
     creation: renderCreation,
     skills: renderSkills,
@@ -10477,6 +10556,7 @@
     augments: renderAugments,
     magic: renderMagic,
     vehicles: renderVehicles,
+    contacts: renderContacts,
     notes: renderNotes,
     library: renderLibrary,
     gmscreen: renderGmScreen,
@@ -10491,13 +10571,350 @@
     }
   }
 
+  const SEARCH_VIEW_ALIASES = {
+    overview: 'обзор стол основной экран',
+    journal: 'журнал карма нюйены развитие',
+    creation: 'создание конструктор приоритеты',
+    character: 'персонаж досье личность атрибуты',
+    skills: 'навыки умения',
+    knowledge: 'знания языки',
+    qualities: 'качества достоинства недостатки',
+    magic: 'магия заклинания силы адепта',
+    contacts: 'контакты связи фиксер',
+    notes: 'заметки история',
+    lifestyle: 'уровень жизни быт жильё',
+    gear: 'снаряжение оружие броня',
+    matrix: 'матрица кибердека деки программы',
+    augments: 'аугментации импланты препараты кибервэр биовэр',
+    vehicles: 'транспорт дроны машины',
+    library: 'библиотека каталог предметы',
+    gmscreen: 'ширма мастера ведущего правила таблицы',
+  };
+
+  const SEARCH_COMMANDS = [
+    { id: 'new-sheet', title: 'Новый лист', meta: 'Команда · открыть выбор способа создания', keywords: 'создать новый персонаж лист пример случайный' },
+    { id: 'export', title: 'Экспорт листа', meta: 'Команда · выбрать имя файла и сохранить JSON', keywords: 'сохранить выгрузить файл json копия' },
+    { id: 'import', title: 'Импорт листа', meta: 'Команда · открыть предпросмотр JSON-файла', keywords: 'загрузить открыть json заменить копия' },
+    { id: 'print', title: 'Печать всего листа', meta: 'Команда · собрать все разделы в один документ', keywords: 'печать pdf распечатать полный лист' },
+    { id: 'dice', title: 'Открыть кубики', meta: 'Команда · свободный броскомод', keywords: 'бросок кубики dice пул' },
+    { id: 'theme', title: 'Переключить тему', meta: 'Команда · тёмная / светлая', keywords: 'тема оформление светлая тёмная ночной формуляр полевой архив' },
+  ];
+
+  let searchCatalogIndex = null;
+  let searchRuleIndex = null;
+
+  function searchNorm(value) {
+    return norm(String(value || ''));
+  }
+
+  function searchCatalogEntries() {
+    if (!searchCatalogIndex) {
+      searchCatalogIndex = ALL_CATALOG.map(item => {
+        const tab = LIB_TABS.find(candidate => candidate.kinds && candidate.kinds.includes(item.kind));
+        return {
+          item, tab: tab ? tab.id : 'all',
+          title: searchNorm(item.name),
+          haystack: searchNorm([item.name, item.group, item.source, kindLabel(item.kind), item.summary, item.costLabel].filter(Boolean).join(' ')),
+        };
+      });
+    }
+    return searchCatalogIndex;
+  }
+
+  function searchRuleEntries() {
+    if (!searchRuleIndex) {
+      searchRuleIndex = GM_SCREEN_CARDS.map(card => ({
+        card,
+        title: searchNorm(card.title),
+        haystack: searchNorm(`${card.title} ${card.source} ${card.category} ${card.note || ''} ${JSON.stringify(card)}`),
+      }));
+    }
+    return searchRuleIndex;
+  }
+
+  function searchScore(query, title, haystack, typeWeight) {
+    if (!haystack.includes(query)) return null;
+    let titleRank = 4;
+    if (title === query) titleRank = 0;
+    else if (title.startsWith(query)) titleRank = 1;
+    else if (title.includes(query)) titleRank = 2;
+    else if (haystack.startsWith(query)) titleRank = 3;
+    return titleRank * 10 + typeWeight;
+  }
+
+  function globalSearchResults(rawQuery) {
+    const query = searchNorm(rawQuery);
+    if (!query) return [];
+    const results = [];
+    for (const group of NAV_GROUPS) {
+      for (const item of group.items) {
+        const title = searchNorm(item.label);
+        const haystack = searchNorm(`${item.label} ${group.label} ${SEARCH_VIEW_ALIASES[item.id] || ''}`);
+        const score = searchScore(query, title, haystack, 1);
+        if (score === null) continue;
+        results.push({ type: 'view', title: item.label, meta: `Раздел · ${group.label}`, snippet: 'Открыть раздел', navId: item.id, score, order: results.length });
+      }
+    }
+    for (const command of SEARCH_COMMANDS) {
+      const title = searchNorm(command.title);
+      const score = searchScore(query, title, searchNorm(`${command.title} ${command.keywords}`), 0);
+      if (score === null) continue;
+      results.push({ type: 'command', title: command.title, meta: command.meta, snippet: 'Выполнить команду', commandId: command.id, score, order: results.length });
+    }
+    for (const entry of searchCatalogEntries()) {
+      const score = searchScore(query, entry.title, entry.haystack, 2);
+      if (score === null) continue;
+      results.push({
+        type: 'catalog', title: entry.item.name, meta: `${kindLabel(entry.item.kind)} · ${entry.item.source || 'Каталог'}`,
+        snippet: entry.item.summary || entry.item.costLabel || '', itemId: entry.item.id, itemName: entry.item.name, tab: entry.tab,
+        score, order: results.length,
+      });
+    }
+    for (const entry of searchRuleEntries()) {
+      const score = searchScore(query, entry.title, entry.haystack, 3);
+      if (score === null) continue;
+      results.push({
+        type: 'rule', title: entry.card.title, meta: `Ширма ведущего · ${entry.card.source || ''}`,
+        snippet: entry.card.note || 'Правило из ширмы ведущего.', cardId: entry.card.id, cardTitle: entry.card.title,
+        score, order: results.length,
+      });
+    }
+    results.sort((left, right) => left.score - right.score || left.order - right.order);
+    return results;
+  }
+
+  function searchResultHtml(result, index) {
+    const active = index === searchState.activeIndex;
+    const kindLabels = { view: 'Раздел', command: 'Команда', catalog: 'Каталог', rule: 'Правило' };
+    return `<button class="search-result${active ? ' is-active' : ''}" type="button" role="option" id="search-option-${index}" aria-selected="${active}" data-action="search-result" data-index="${index}">
+      <span class="search-result-main">
+        <span class="search-result-title">${esc(result.title)}</span>
+        <span class="search-result-meta">${esc(result.meta)}</span>
+        ${result.snippet ? `<span class="search-result-snippet">${esc(result.snippet)}</span>` : ''}
+      </span>
+      <span class="badge">${esc(kindLabels[result.type] || '')}</span>
+    </button>`;
+  }
+
+  function refreshSearchResults() {
+    if (!searchState) return;
+    const host = document.getElementById('searchResults');
+    const status = document.getElementById('searchStatus');
+    const more = document.getElementById('searchMore');
+    const input = document.getElementById('searchInput');
+    if (!host || !status || !more || !input) return;
+    const query = String(searchState.query || '').trim();
+    if (!query) {
+      searchState.results = [];
+      searchState.activeIndex = 0;
+      status.textContent = 'Начните вводить запрос. Например: «Аптечка», «Кибердека», «Контакты», «укрытие».';
+      host.innerHTML = '<div class="search-empty">Поиск идёт одновременно по разделам листа, каталогу и ширме ведущего.</div>';
+      more.innerHTML = '';
+      input.removeAttribute('aria-activedescendant');
+      return;
+    }
+    const results = globalSearchResults(query);
+    searchState.results = results;
+    const visibleCount = Math.max(0, Math.min(results.length, searchState.visible));
+    if (searchState.activeIndex >= visibleCount) searchState.activeIndex = visibleCount > 0 ? visibleCount - 1 : 0;
+    if (searchState.activeIndex < 0) searchState.activeIndex = 0;
+    const visible = results.slice(0, visibleCount);
+    if (!results.length) {
+      status.textContent = `По запросу «${query}» ничего не найдено.`;
+      host.innerHTML = '<div class="search-empty">Попробуйте другое слово: «Аптечка», «Кибердека», «Контакты», «укрытие».</div>';
+      more.innerHTML = '';
+      input.removeAttribute('aria-activedescendant');
+      return;
+    }
+    status.textContent = `Найдено: ${results.length}${results.length > visible.length ? ` · показано ${visible.length}` : ''}`;
+    host.innerHTML = visible.map((result, index) => searchResultHtml(result, index)).join('');
+    more.innerHTML = results.length > visible.length
+      ? `<button class="btn btn-sm" type="button" data-action="search-more">Показать ещё ${Math.min(20, results.length - visible.length)}</button>`
+      : '';
+    input.setAttribute('aria-activedescendant', visibleCount > 0 ? `search-option-${searchState.activeIndex}` : '');
+  }
+
+  function searchPaletteHtml() {
+    return `<div class="modal-backdrop">
+      <section class="modal search-palette-modal" role="dialog" aria-modal="true" aria-labelledby="searchPaletteTitle">
+        <div class="modal-head">
+          <div><h2 id="searchPaletteTitle">Глобальный поиск</h2><p>Разделы листа, позиции каталога, правила ширмы ведущего и команды — в одном окне. Ctrl+K открывает поиск с любого экрана.</p></div>
+          <button class="icon-btn" type="button" data-action="close-modal" aria-label="Закрыть поиск">${icon('close')}</button>
+        </div>
+        <div class="modal-content">
+          <div class="search-box">${icon('search')}<input class="input" id="searchInput" type="search" role="combobox" aria-controls="searchResults" aria-expanded="true" aria-autocomplete="list" placeholder="Найти навык, предмет, правило или раздел…" autocomplete="off" spellcheck="false" aria-label="Глобальный поиск"></div>
+          <div class="search-status" id="searchStatus" role="status" aria-live="polite">Начните вводить запрос. Например: «Аптечка», «Кибердека», «Контакты», «укрытие».</div>
+          <div class="search-results" id="searchResults" role="listbox" aria-label="Результаты поиска"></div>
+          <div class="search-more" id="searchMore"></div>
+        </div>
+      </section>
+    </div>`;
+  }
+
+  function openSearchPalette() {
+    if (modalIsOpen()) closeModal();
+    searchState = { query: '', visible: 20, activeIndex: 0, results: [] };
+    showModal(searchPaletteHtml());
+    window.requestAnimationFrame(() => document.getElementById('searchInput')?.focus());
+  }
+
+  function runSearchCommand(commandId) {
+    if (commandId === 'new-sheet') { openNewCharacterModal(); return; }
+    if (commandId === 'export') { openExportModal(); return; }
+    if (commandId === 'import') { document.getElementById('importFile')?.click(); return; }
+    if (commandId === 'print') { startFullSheetPrint(); return; }
+    if (commandId === 'dice') { openDiceModal(); return; }
+    if (commandId === 'theme') {
+      state.ui.theme = state.ui.theme === 'light' ? 'dark' : 'light';
+      saveState();
+      applyTheme();
+    }
+  }
+
+  function selectSearchResult(index) {
+    const result = searchState?.results?.[index];
+    if (!result) return;
+    closeModal();
+    if (result.type === 'view') {
+      navigateTo(result.navId);
+      return;
+    }
+    if (result.type === 'command') {
+      runSearchCommand(result.commandId);
+      return;
+    }
+    if (result.type === 'catalog') {
+      state.ui.library = { tab: result.tab || 'all', query: result.itemName || result.title, book: 'all', group: 'all', visible: 24 };
+      if (state.ui.activeTab === 'library') {
+        saveState();
+        renderView(false);
+      } else {
+        navigateTo('library');
+      }
+      return;
+    }
+    if (result.type === 'rule') {
+      state.ui.gmCategory = 'all';
+      state.ui.gmQuery = result.cardTitle || result.title;
+      if (state.ui.activeTab === 'gmscreen') {
+        saveState();
+        renderView(false);
+      } else {
+        navigateTo('gmscreen');
+      }
+    }
+  }
+
+  function moveSearchActive(delta) {
+    if (!searchState || !searchState.results.length) return;
+    const visibleCount = Math.min(searchState.results.length, searchState.visible);
+    if (!visibleCount) return;
+    let next = searchState.activeIndex + delta;
+    if (next < 0) next = visibleCount - 1;
+    if (next >= visibleCount) next = 0;
+    searchState.activeIndex = next;
+    refreshSearchResults();
+    document.getElementById(`search-option-${next}`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  let printCleanupTimer = null;
+
+  function cleanupFullSheetPrint() {
+    if (printCleanupTimer) {
+      window.clearTimeout(printCleanupTimer);
+      printCleanupTimer = null;
+    }
+    document.body.classList.remove('print-all-mode');
+    document.getElementById('printSheetRoot')?.remove();
+  }
+
+  function fullSheetPrintHtml() {
+    const originalTab = state.ui.activeTab;
+    const printViews = ['overview', 'character', 'skills', 'knowledge', 'qualities', 'magic', 'contacts', 'notes', 'lifestyle', 'gear', 'matrix', 'augments', 'vehicles', 'journal'];
+    const sections = [];
+    try {
+      for (const viewId of printViews) {
+        if (!VIEW_RENDERERS[viewId]) continue;
+        state.ui.activeTab = viewId;
+        try {
+          sections.push(`<section class="print-section" data-print-view="${viewId}"><div class="view print-view">${VIEW_RENDERERS[viewId]()}</div></section>`);
+        } catch (error) {
+          console.info(`Не удалось собрать раздел для печати: ${viewId}`, error);
+        }
+      }
+    } finally {
+      state.ui.activeTab = originalTab;
+    }
+    const ch = state.character;
+    const meta = currentMetatype();
+    return `<header class="print-sheet-cover">
+      <p class="eyebrow">Теневой лист · Shadowrun 5</p>
+      <h1>${esc(ch.name || ch.alias || 'Безымянный бегущий')}</h1>
+      ${ch.alias ? `<p class="print-sheet-alias">«${esc(ch.alias)}»</p>` : ''}
+      <p>${esc(meta.name)} · ${esc(creationMethodLabel(ch.creation?.method))} · ${esc(ch.home || 'без указанного дома')}</p>
+      <p>Полная печать листа · ${esc(new Date().toLocaleString('ru-RU'))}</p>
+    </header>${sections.join('')}`;
+  }
+
+  function startFullSheetPrint() {
+    if (modalIsOpen()) closeModal();
+    cleanupFullSheetPrint();
+    const root = document.createElement('div');
+    root.id = 'printSheetRoot';
+    root.className = 'print-sheet';
+    root.innerHTML = fullSheetPrintHtml();
+    root.querySelectorAll('details').forEach(details => { details.open = true; });
+    document.body.appendChild(root);
+    document.body.classList.add('print-all-mode');
+    const androidPrint = Boolean(window.SR5Android && typeof window.SR5Android.printPage === 'function');
+    window.addEventListener('afterprint', cleanupFullSheetPrint, { once: true });
+    printCleanupTimer = window.setTimeout(() => {
+      if (document.body.classList.contains('print-all-mode')) cleanupFullSheetPrint();
+    }, androidPrint ? 15000 : 60000);
+    try {
+      if (androidPrint) window.SR5Android.printPage();
+      else window.print();
+    } catch (error) {
+      console.info('Полная печать недоступна:', error);
+      cleanupFullSheetPrint();
+      showToast('Не удалось открыть печать — попробуйте ещё раз', 'error');
+    }
+  }
+
+  function focusKeyForElement(element) {
+    if (!(element instanceof Element)) return '';
+    if (element.id) return `#${CSS.escape(element.id)}`;
+    if (element.dataset.arr && element.dataset.uid && element.dataset.key) {
+      return `[data-arr="${CSS.escape(element.dataset.arr)}"][data-uid="${CSS.escape(element.dataset.uid)}"][data-key="${CSS.escape(element.dataset.key)}"]`;
+    }
+    if (element.hasAttribute('data-num-bind')) return `[data-num-bind="${CSS.escape(element.getAttribute('data-num-bind'))}"]`;
+    if (element.hasAttribute('data-bind')) return `[data-bind="${CSS.escape(element.getAttribute('data-bind'))}"]`;
+    if (element.dataset.action) {
+      let selector = `[data-action="${CSS.escape(element.dataset.action)}"]`;
+      for (const key of ['track', 'index', 'uid', 'id', 'key', 'type', 'tab', 'category', 'arr', 'hudTrack', 'hudDelta']) {
+        if (element.dataset[key] !== undefined) {
+          const attr = key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
+          selector += `[data-${attr}="${CSS.escape(element.dataset[key])}"]`;
+        }
+      }
+      return selector;
+    }
+    return '';
+  }
+
   function renderView(preserveScroll = false) {
     const previousScroll = main.scrollTop;
+    const activeBeforeRender = preserveScroll && document.activeElement instanceof Element && main.contains(document.activeElement) ? document.activeElement : null;
+    const focusKey = activeBeforeRender ? focusKeyForElement(activeBeforeRender) : '';
     if (metaDropdownOpen) closeMetatypeMenu();
     const renderer = VIEW_RENDERERS[state.ui.activeTab] || renderOverview;
     document.body.classList.toggle('is-play-mode', isPlayMode());
     main.innerHTML = `${gameHudHtml()}<div class="view${preserveScroll ? '' : ' is-entering'}">${updateBannerHtml()}${renderer()}</div>`;
     autoGrowNoteFields(main);
+    if (focusKey) {
+      const focusTarget = main.querySelector(focusKey);
+      if (focusTarget) focusTarget.focus({ preventScroll: true });
+    }
     updateChrome();
     main.scrollTop = preserveScroll ? previousScroll : 0;
   }
@@ -11537,6 +11954,18 @@
       case 'toggle-sheet-menu':
         toggleSheetMenu();
         break;
+      case 'open-search':
+        openSearchPalette();
+        break;
+      case 'search-result':
+        selectSearchResult(int(actionElement.dataset.index, 0));
+        break;
+      case 'search-more':
+        if (searchState) {
+          searchState.visible = num(searchState.visible, 20) + 20;
+          refreshSearchResults();
+        }
+        break;
       case 'open-import':
         document.getElementById('importFile')?.click();
         break;
@@ -11565,11 +11994,7 @@
         openExportModal();
         break;
       case 'print':
-        if (window.SR5Android && typeof window.SR5Android.printPage === 'function') {
-          window.SR5Android.printPage();
-        } else {
-          window.print();
-        }
+        startFullSheetPrint();
         break;
       case 'toggle-metatype-menu':
         toggleMetatypeMenu();
@@ -11630,6 +12055,9 @@
         break;
       case 'picker-add':
         addCatalogFromButton(actionElement.dataset.id);
+        break;
+      case 'library-add':
+        addLibraryItemFromButton(actionElement.dataset.id);
         break;
       case 'edit-weapon':
         openWeaponModal(actionElement.dataset.uid);
@@ -11783,6 +12211,15 @@
 
     if (target.id === 'exportFileName') {
       exportFilenamePreviewHtml();
+      return;
+    }
+    if (target.id === 'searchInput') {
+      if (searchState) {
+        searchState.query = target.value;
+        searchState.visible = 20;
+        searchState.activeIndex = 0;
+        refreshSearchResults();
+      }
       return;
     }
     if (target instanceof HTMLTextAreaElement && target.classList.contains('note-input')) {
@@ -12171,6 +12608,16 @@
     window.addEventListener('resize', syncSidebarControls);
     document.getElementById('importFile')?.addEventListener('change', handleImportFile);
     document.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        openSearchPalette();
+        return;
+      }
+      if (searchState && document.getElementById('searchInput')) {
+        if (event.key === 'ArrowDown') { event.preventDefault(); moveSearchActive(1); return; }
+        if (event.key === 'ArrowUp') { event.preventDefault(); moveSearchActive(-1); return; }
+        if (event.key === 'Enter') { event.preventDefault(); selectSearchResult(searchState.activeIndex); return; }
+      }
       if (event.key === 'Tab' && modalIsOpen()) { trapModalFocus(event); return; }
       if (event.key !== 'Escape') return;
       if (modalIsOpen()) closeModal();

@@ -31,6 +31,10 @@
       </button>
       <div class="topbar-context" id="topbarContext" aria-live="polite"></div>
       <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm topbar-search" type="button" data-action="open-search" title="Глобальный поиск (Ctrl+K)" aria-label="Глобальный поиск">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 5 5"/></svg>
+          <span>Поиск</span>
+        </button>
         <button class="btn btn-primary topbar-dice" type="button" data-action="open-dice" title="Открыть броскомод" aria-label="Бросить кубики">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="8.5" cy="8.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="8.5" cy="15.5" r="1"/><circle cx="15.5" cy="15.5" r="1"/></svg>
           <span>Кубики</span>
@@ -46,6 +50,7 @@
             <span>Лист</span>
           </button>
           <div class="sheet-menu" id="sheetMenu" hidden>
+            <button class="sheet-menu-item" type="button" data-action="open-search">Поиск по листу</button>
             <button class="sheet-menu-item" type="button" data-action="open-import">Импорт листа</button>
             <button class="sheet-menu-item" type="button" data-action="export">Экспорт листа</button>
             <button class="sheet-menu-item" type="button" data-action="print">Печать</button>
