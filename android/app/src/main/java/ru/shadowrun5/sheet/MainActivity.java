@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
                 if ("data/catalog.js".equals(assetPath)) assetPath = "catalog.js";
                 if ("data/life-modules.js".equals(assetPath)) assetPath = "life-modules.js";
                 if ("data/auto-bonuses.js".equals(assetPath)) assetPath = "auto-bonuses.js";
+                if ("data/gear-accessories.js".equals(assetPath)) assetPath = "gear-accessories.js";
                 if (assetPath.contains("..")) return notFound();
                 try {
                     InputStream stream = getAssets().open(assetPath);

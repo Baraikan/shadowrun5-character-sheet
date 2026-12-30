@@ -9,7 +9,7 @@
     return;
   }
 
-  const APP_VERSION = '1.26';
+  const APP_VERSION = '1.27';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
@@ -1669,6 +1669,116 @@
   const GEAR_MISC_BY_ID = new Map((DATA.gearMisc || []).map(item => [item.id, item]));
   const ARMOR_MODS_BY_ID = new Map((DATA.armorMods || []).map(item => [item.id, item]));
   const CYBERDECKS_BY_ID = new Map((DATA.cyberdecks || []).map(item => [item.id, item]));
+  const GEAR_ACCESSORIES = window.SR5_GEAR_ACCESSORIES || { hosts: {}, mods: {} };
+
+  function gearHostRule(catalogId) {
+    return catalogId && GEAR_ACCESSORIES.hosts ? GEAR_ACCESSORIES.hosts[catalogId] || null : null;
+  }
+
+  function gearModRule(catalogId) {
+    return catalogId && GEAR_ACCESSORIES.mods ? GEAR_ACCESSORIES.mods[catalogId] || null : null;
+  }
+
+  function gearAccessoryKindLabel(kind) {
+    return kind === 'audio' ? 'Аудио' : kind === 'vision' ? 'Оптика' : 'Оптика и аудио';
+  }
+
+  function gearModCost(rule, rating = null) {
+    if (!rule) return 0;
+    return num(rule.maxRating, 0) > 1 ? num(rule.costPerRating, 0) * Math.max(1, int(rating, 1)) : num(rule.cost, 0);
+  }
+
+  function gearModCapacity(rule, rating = null) {
+    if (!rule) return 0;
+    return num(rule.maxRating, 0) > 1 ? num(rule.capacityPerRating, 1) * Math.max(1, int(rating, 1)) : num(rule.capacity, 1);
+  }
+
+  function gearModRatings(rule) {
+    return rule && num(rule.maxRating, 0) > 1
+      ? Array.from({ length: Math.max(1, int(rule.maxRating, 1)) }, (_unused, index) => index + 1)
+      : [null];
+  }
+
+  function gearModLabel(modId, rule, rating = null) {
+    const base = GEAR_MISC_BY_ID.get(modId)?.name || 'Комплектующая';
+    return num(rule?.maxRating, 0) > 1 ? `${base} · рейтинг ${rating}` : base;
+  }
+
+  function gearModSummary(modId, rule, rating = null) {
+    return `${gearModLabel(modId, rule, rating)} · ёмкость ${fmt(gearModCapacity(rule, rating))} · ${fmtMoney(gearModCost(rule, rating))}`;
+  }
+
+  function gearHostTitle(item, rule) {
+    return rule?.displayName || item?.name || 'Устройство';
+  }
+
+  function gearHostCapacity(entry) {
+    const rule = gearHostRule(entry?.catalogId);
+    if (!rule) return 0;
+    return clamp(int(entry.capacity, rule.minCapacity), rule.minCapacity, rule.maxCapacity);
+  }
+
+  function gearHostAccessories(entry) {
+    return Array.isArray(entry?.accessories) ? entry.accessories : [];
+  }
+
+  function gearModsForHost(catalogId) {
+    const host = gearHostRule(catalogId);
+    if (!host) return [];
+    return Object.entries(GEAR_ACCESSORIES.mods || {}).map(([id, rule]) => ({ id, rule, item: GEAR_MISC_BY_ID.get(id) }))
+      .filter(entry => entry.item && entry.rule && (host.kind === 'both' || host.kind === entry.rule.kind) && !(host.excludeMods || []).includes(entry.id));
+  }
+
+  function inventoryOpticsList() {
+    return (state.character.inventory || []).filter(entry => Boolean(gearHostRule(entry.catalogId)));
+  }
+
+  function gearAccessoryCost(entry, rule, rating = null) {
+    return gearModCost(rule, rating);
+  }
+
+  function inventoryEntryBaseCost(entry) {
+    const host = gearHostRule(entry?.catalogId);
+    return host ? gearHostCapacity(entry) * num(host.costPerCapacity, 0) : num(entry?.cost, 0);
+  }
+
+  function inventoryEntryAccessoryCost(entry) {
+    return gearHostAccessories(entry).reduce((sum, accessory) => sum + num(accessory.cost, 0), 0);
+  }
+
+  function inventoryEntryUnitCost(entry) {
+    return inventoryEntryBaseCost(entry) + inventoryEntryAccessoryCost(entry);
+  }
+
+  function normalizeInventoryAccessories(character) {
+    for (const entry of character.inventory || []) {
+      const host = gearHostRule(entry.catalogId);
+      if (!host) continue;
+      const rawCapacity = int(entry.capacity, 0);
+      const inferred = rawCapacity > 0 ? rawCapacity : Math.round(num(entry.cost, 0) / Math.max(1, num(host.costPerCapacity, 1)));
+      entry.capacity = clamp(inferred || host.minCapacity, host.minCapacity, host.maxCapacity);
+      entry.accessories = gearHostAccessories(entry).filter(accessory => accessory && gearModRule(accessory.catalogId)).map(accessory => {
+        const rule = gearModRule(accessory.catalogId);
+        const item = GEAR_MISC_BY_ID.get(accessory.catalogId);
+        const rating = num(rule.maxRating, 0) > 1 ? clamp(int(accessory.rating, 1), 1, int(rule.maxRating, 1)) : null;
+        return {
+          uid: accessory.uid || uid('accessory'),
+          catalogId: accessory.catalogId,
+          name: item?.name || accessory.name || 'Комплектующая',
+          kind: rule.kind,
+          rating,
+          capacity: gearModCapacity(rule, rating),
+          cost: gearModCost(rule, rating),
+          summary: item?.summary || accessory.summary || '',
+        };
+      });
+      const used = entry.accessories.reduce((sum, accessory) => sum + num(accessory.capacity, 0), 0);
+      entry.capacity = clamp(Math.max(entry.capacity, used), host.minCapacity, host.maxCapacity);
+      entry.cost = entry.capacity * num(host.costPerCapacity, 0);
+      entry.costKnown = true;
+      entry.qty = 1;
+    }
+  }
 
   for (const item of DATA.augments) {
     item._essencePerLevel = item.essencePerLevel ?? parsePerLevel(item.essenceLabel, false);
@@ -1993,6 +2103,7 @@
     for (const inventory of character.inventory) {
       if (inventory.wireless === undefined) inventory.wireless = true;
     }
+    normalizeInventoryAccessories(character);
     for (const cyberdeck of character.cyberdecks) {
       if (cyberdeck.wireless === undefined) cyberdeck.wireless = true;
     }
@@ -2654,7 +2765,7 @@
     if (typeof incomingUi.skillFilter === 'string') state.ui.skillFilter = incomingUi.skillFilter;
     if (typeof incomingUi.lifestyleQuery === 'string') state.ui.lifestyleQuery = incomingUi.lifestyleQuery;
     if (['all', 'Актив', 'Услуга', 'Внешние'].includes(incomingUi.lifestyleType)) state.ui.lifestyleType = incomingUi.lifestyleType;
-    if (['all', 'weapons', 'armor', 'street', 'matrix'].includes(incomingUi.gearTab)) state.ui.gearTab = incomingUi.gearTab;
+    if (['all', 'weapons', 'armor', 'optics', 'street', 'matrix'].includes(incomingUi.gearTab)) state.ui.gearTab = incomingUi.gearTab;
     if (GM_SCREEN_CATEGORIES.some(category => category.id === incomingUi.gmCategory)) state.ui.gmCategory = incomingUi.gmCategory;
     if (typeof incomingUi.gmQuery === 'string') state.ui.gmQuery = incomingUi.gmQuery;
     if (typeof incomingUi.streetQuery === 'string') state.ui.streetQuery = incomingUi.streetQuery;
@@ -3146,7 +3257,7 @@
       + character.armor.reduce((sum, entry) => sum + armorEffectiveUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0)
       + character.augments.reduce((sum, entry) => sum + augmentEffectiveCost(entry) * Math.max(1, num(entry.qty, 1)), 0)
       + character.vehicles.reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0)
-      + (character.inventory || []).reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0)
+      + inventoryTotalCost(character)
       + cyberdeckTotalCost(character);
     const availableNuyen = ['pointbuy', 'life'].includes(getCreation(character).method)
       ? num(character.nuyenBalance) + num(character.nuyenEarned)
@@ -4260,6 +4371,13 @@
     return `<div class="summary-box"><span class="micro">${esc(label)}</span><strong${derived}>${valueHtml}</strong>${extra}</div>`;
   }
 
+  function limitSourceHtml(base, auto, manual) {
+    const parts = [`база ${fmt(base)}`];
+    if (num(auto, 0)) parts.push(`импланты ${auto > 0 ? '+' : '−'}${fmt(Math.abs(num(auto, 0)))}`);
+    if (num(manual, 0)) parts.push(`вручную ${manual > 0 ? '+' : '−'}${fmt(Math.abs(num(manual, 0)))}`);
+    return `<small class="limit-source">${esc(parts.join(' · '))}</small>`;
+  }
+
   function metatypeOptions(selectedId) {
     const base = DATA.metatypes.filter(meta => !meta.ancestor);
     const variants = DATA.metatypes.filter(meta => meta.ancestor);
@@ -4789,14 +4907,14 @@
           <div class="panel-head">
             <div>
               <h2>Пределы и расчёт</h2>
-              <p>Считаются из итоговых атрибутов и Сущности. Ручные поправки — на вкладке «Персонаж».</p>
+              <p>Считаются из итоговых атрибутов и Сущности. Итог = база + автоматические бонусы имплантов и сил + ручные поправки.</p>
             </div>
           </div>
           <div class="panel-body">
             <div class="limit-row">
-              <div class="limit-card"><div class="limit-value">${d.mentalLimit}</div><div class="limit-label">Ментальный</div></div>
-              <div class="limit-card"><div class="limit-value">${d.physicalLimit}</div><div class="limit-label">Физический</div></div>
-              <div class="limit-card"><div class="limit-value">${d.socialLimit}</div><div class="limit-label">Социальный</div></div>
+              <div class="limit-card"><div class="limit-value">${d.mentalLimit}</div><div class="limit-label">Ментальный</div>${limitSourceHtml(Math.ceil((d.attrs.logic * 2 + d.attrs.intuition + d.attrs.willpower) / 3), d.autoTotals.mentalLimit, d.adjustments.mentalLimit)}</div>
+              <div class="limit-card"><div class="limit-value">${d.physicalLimit}</div><div class="limit-label">Физический</div>${limitSourceHtml(Math.ceil((d.attrs.strength * 2 + d.attrs.body + d.attrs.reaction) / 3), d.autoTotals.physicalLimit, d.adjustments.physicalLimit)}</div>
+              <div class="limit-card"><div class="limit-value">${d.socialLimit}</div><div class="limit-label">Социальный</div>${limitSourceHtml(Math.ceil((d.attrs.charisma * 2 + d.attrs.willpower + Math.max(0, d.essence)) / 3), d.autoTotals.socialLimit, d.adjustments.socialLimit)}</div>
             </div>
             <div class="derived-list">
               <div class="derived-row"><span>Бросок инициативы</span><strong>${d.initiative} + ${d.initiativeDice}к6</strong></div>
@@ -6117,16 +6235,27 @@
     if (!items.length) return '<div class="weapon-mod-empty">По этому запросу и категории ничего нет. Измените фильтр или добавьте свою позицию.</div>';
     return `<div class="street-gear-results-grid">${items.slice(0, 150).map(item => {
       const rated = Boolean(item.isRated);
+      const host = gearHostRule(item.id);
+      const mod = gearModRule(item.id);
+      const accessoryBound = Boolean(host || mod);
       const ratingControl = rated
         ? `<label class="mini-field">Рейтинг<select class="input" data-gear-rating="${esc(item.id)}" aria-label="Рейтинг ${esc(item.name)}">${Array.from({ length: Math.max(1, num(item.ratingMax, 6)) }, (_unused, index) => `<option value="${index + 1}">${index + 1}</option>`).join('')}</select></label>`
         : '';
+      const priceText = host
+        ? `Ёмкость ${host.minCapacity}–${host.maxCapacity} · ${fmtMoney(host.costPerCapacity)} за единицу`
+        : mod
+          ? (num(mod.maxRating, 0) > 1 ? `Рейтинг × ${fmtMoney(mod.costPerRating)} ¥ · ёмкость = рейтинг` : `${fmtMoney(mod.cost)} ¥ · ёмкость ${fmt(mod.capacity)}`)
+          : rated ? `Рейтинг × ${fmt(item.costPerRating)} ¥` : (item.costLabel || '—');
+      const addControl = accessoryBound
+        ? `<button class="btn btn-sm" type="button" data-action="set-gear-tab" data-tab="optics">${host ? 'Собрать устройство' : 'К устройствам'}</button>`
+        : `<button class="btn btn-sm" type="button" data-action="add-inventory-item" data-id="${esc(item.id)}">${icon('plus')} Добавить</button>`;
       return `<article class="street-gear-result">
       <div class="street-gear-result-head">
         <div><strong>${esc(item.name)}</strong><span class="badge">${esc(item.group || 'Уличное снаряжение')}</span></div>
-        <div class="street-gear-result-add">${ratingControl}<button class="btn btn-sm" type="button" data-action="add-inventory-item" data-id="${esc(item.id)}">${icon('plus')} Добавить</button></div>
+        <div class="street-gear-result-add">${ratingControl}${addControl}</div>
       </div>
       <p>${esc(item.summary || '')}</p>
-      <div class="street-gear-result-meta"><strong>${esc(rated ? `Рейтинг × ${fmt(item.costPerRating)} ¥` : (item.costLabel || '—'))}</strong>${item.avail ? `<span>Доступность ${esc(item.avail)}</span>` : ''}</div>
+      <div class="street-gear-result-meta"><strong>${esc(priceText)}</strong>${item.avail ? `<span>Доступность ${esc(item.avail)}</span>` : ''}</div>
     </article>`;
     }).join('')}</div>`;
   }
@@ -6290,17 +6419,20 @@
       + inventoryTotalCost(ch);
     const weaponEmpty = emptyState('gear', 'Оружия пока нет', 'В каталоге Run & Gun — пистолеты, винтовки, клинки, экзотическое оружие и многое другое. Выберите подходящее и укажите количество.', `<button class="btn btn-sm" type="button" data-action="open-picker" data-kinds="weapon" data-picker-title="Добавить оружие">${icon('plus')} Выбрать оружие</button>`);
     const armorEmpty = emptyState('armor', 'Брони пока нет', 'Добавьте бронекуртку, костюм или бронепластины. Отмечайте надетое: в расчёт идёт только отмеченная броня.', `<button class="btn btn-sm" type="button" data-action="open-picker" data-kinds="armor" data-picker-title="Добавить броню">${icon('plus')} Выбрать броню</button>`);
-    const activeGearTab = ['all', 'weapons', 'armor', 'street', 'matrix'].includes(state.ui.gearTab) ? state.ui.gearTab : 'all';
+    const activeGearTab = ['all', 'weapons', 'armor', 'optics', 'street', 'matrix'].includes(state.ui.gearTab) ? state.ui.gearTab : 'all';
     const showWeapons = activeGearTab === 'all' || activeGearTab === 'weapons';
     const showArmor = activeGearTab === 'all' || activeGearTab === 'armor';
+    const showOptics = activeGearTab === 'all' || activeGearTab === 'optics';
     const showStreet = activeGearTab === 'all' || activeGearTab === 'street';
     const showMatrix = activeGearTab === 'all' || activeGearTab === 'matrix';
     const streetEntries = inventoryStreetList();
+    const opticsEntries = inventoryOpticsList();
     const matrixEntries = inventoryMatrixList();
     const gearTabs = [
-      ['all', 'Всё', ch.weapons.length + ch.armor.length + streetEntries.length + matrixEntries.length],
+      ['all', 'Всё', ch.weapons.length + ch.armor.length + opticsEntries.length + streetEntries.length + matrixEntries.length],
       ['weapons', 'Оружие', ch.weapons.length],
       ['armor', 'Броня', ch.armor.length],
+      ['optics', 'Оптика и аудио', opticsEntries.length],
       ['street', 'Уличное снаряжение', streetEntries.length],
       ['matrix', 'Снаряжение нетраннера', matrixEntries.length],
     ];
@@ -6309,6 +6441,7 @@
       <div class="summary-strip">
         ${summaryBox('Броня сейчас', `${fmt(d.armor)} <small>${d.armorFromItems ? `(${fmt(d.armorFromItems)} с вещей + ${fmt(d.adjustments.armor)} поправка)` : 'по поправкам'}</small>`)}
         ${summaryBox('Оружие', `${ch.weapons.length} <small>${plural(ch.weapons.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
+        ${summaryBox('Оптика и аудио', `${opticsEntries.length} <small>${plural(opticsEntries.length, ['устройство', 'устройства', 'устройств'])}</small>`)}
         ${summaryBox('Уличное снаряжение', `${streetEntries.length} <small>${plural(streetEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Снаряжение нетраннера', `${matrixEntries.length} <small>${plural(matrixEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Стоимость снаряжения', `${fmtMoney(gearSpent)}`)}
@@ -6334,6 +6467,7 @@
           ${ch.armor.length ? `<div class="cards-grid">${ch.armor.map(armorCardHtml).join('')}</div>` : armorEmpty}
         </div>
       </section>` : ''}
+      ${showOptics ? opticsPanelHtml(opticsEntries) : ''}
       ${showStreet ? `<section class="panel mt-16" id="streetGearPanel">
         <div class="panel-head">
           <div><h2>Уличное снаряжение <span class="badge">${streetEntries.length}</span></h2><p>Расходники, перчатки геккона, оптика, аудио, сенсоры, замки, инструменты, химикаты, выживание и медицина. Каталог можно раскрыть и свернуть; поиск и категории учитывают описание.</p></div>
@@ -7545,7 +7679,7 @@
   }
 
   function inventoryTotalCost(character = state.character) {
-    return (character.inventory || []).reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
+    return (character.inventory || []).reduce((sum, entry) => sum + inventoryEntryUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0);
   }
 
   function inventoryMiscFiltered() {
@@ -7573,7 +7707,7 @@
   }
 
   function inventoryStreetList() {
-    return (state.character.inventory || []).filter(entry => !MATRIX_GEAR_GROUPS.includes(entry.group));
+    return (state.character.inventory || []).filter(entry => !MATRIX_GEAR_GROUPS.includes(entry.group) && !gearHostRule(entry.catalogId));
   }
 
   function inventoryMatrixList() {
@@ -7583,7 +7717,7 @@
   function inventorySummaryHtml(entries = state.character.inventory) {
     const list = entries || [];
     const count = list.reduce((sum, entry) => sum + Math.max(1, num(entry.qty, 1)), 0);
-    const total = list.reduce((sum, entry) => sum + num(entry.cost) * Math.max(1, num(entry.qty, 1)), 0);
+    const total = list.reduce((sum, entry) => sum + inventoryEntryUnitCost(entry) * Math.max(1, num(entry.qty, 1)), 0);
     return `${list.length} ${plural(list.length, ['позиция', 'позиции', 'позиций'])} · всего ${count} ${plural(count, ['штука', 'штуки', 'штук'])} · ${fmtMoney(total)}`;
   }
 
@@ -7594,7 +7728,79 @@
     }
   }
 
+  function inventoryAccessoryPanelHtml(entry) {
+    const host = gearHostRule(entry.catalogId);
+    if (!host) return '';
+    const capacity = gearHostCapacity(entry);
+    const accessories = gearHostAccessories(entry);
+    const used = accessories.reduce((sum, accessory) => sum + num(accessory.capacity, 0), 0);
+    const free = Math.max(0, capacity - used);
+    const installed = new Set(accessories.map(accessory => accessory.catalogId));
+    const options = [];
+    for (const mod of gearModsForHost(entry.catalogId)) {
+      if (installed.has(mod.id)) continue;
+      for (const rating of gearModRatings(mod.rule)) {
+        const needed = gearModCapacity(mod.rule, rating);
+        const cost = gearModCost(mod.rule, rating);
+        const available = needed <= free;
+        options.push({
+          value: rating ? `${mod.id}:${rating}` : mod.id,
+          available,
+          label: `${gearModLabel(mod.id, mod.rule, rating)} — ёмкость ${fmt(needed)}, ${fmtMoney(cost)}${available ? '' : ' · не хватает ёмкости'}`,
+        });
+      }
+    }
+    options.sort((left, right) => Number(right.available) - Number(left.available));
+    let builder = '';
+    if (!options.length) {
+      builder = '<p class="save-note">Все совместимые усилители уже установлены.</p>';
+    } else if (!options.some(option => option.available)) {
+      builder = '<p class="save-note">Свободной ёмкости не хватает — увеличьте ёмкость устройства или уберите комплектующую.</p>';
+    } else {
+      builder = `<div class="inventory-accessory-add">
+        <label class="mini-field">Усилитель<select class="input" data-inventory-accessory-select="${esc(entry.uid)}" aria-label="Усилитель для ${esc(entry.name)}">${options.map(option => `<option value="${esc(option.value)}"${option.available ? '' : ' disabled'}>${esc(option.label)}</option>`).join('')}</select></label>
+        <button class="btn btn-sm" type="button" data-action="add-inventory-accessory" data-uid="${esc(entry.uid)}">${icon('plus')} Установить</button>
+      </div>`;
+    }
+    const installedHtml = accessories.length
+      ? `<ul class="inventory-accessories-list">${accessories.map(accessory => {
+        const rule = gearModRule(accessory.catalogId);
+        const name = rule ? gearModLabel(accessory.catalogId, rule, accessory.rating) : accessory.name;
+        return `<li><span><strong>${esc(name)}</strong><small>Ёмкость ${fmt(accessory.capacity)} · ${fmtMoney(accessory.cost)}</small></span><button class="icon-btn is-danger" type="button" data-action="remove-inventory-accessory" data-uid="${esc(entry.uid)}" data-accessory-uid="${esc(accessory.uid)}" aria-label="Убрать ${esc(name)}" title="Убрать">${icon('trash')}</button></li>`;
+      }).join('')}</ul>`
+      : '';
+    return `<section class="inventory-accessories" aria-label="Комплектующие для ${esc(entry.name)}">
+      <div class="inventory-accessories-head"><strong>Комплектующие</strong><span class="inventory-capacity-pill${free === 0 ? ' is-full' : ''}">Занято ${fmt(used)} из ${fmt(capacity)} ёмкости${free ? ` · свободно ${fmt(free)}` : ''}</span></div>
+      ${installedHtml}
+      ${builder}
+    </section>`;
+  }
+
+  function inventoryHostRowHtml(entry) {
+    const catalogItem = GEAR_MISC_BY_ID.get(entry.catalogId);
+    const host = gearHostRule(entry.catalogId);
+    const title = gearHostTitle(catalogItem, host);
+    const summary = entry.summary || catalogItem?.summary || '';
+    const capacity = gearHostCapacity(entry);
+    const baseCost = inventoryEntryBaseCost(entry);
+    const accessoriesCost = inventoryEntryAccessoryCost(entry);
+    const totalCost = baseCost + accessoriesCost;
+    return `<div class="inventory-row is-optics-host" data-inventory-host="${esc(entry.uid)}">
+      <div class="inventory-row-head"><div><strong>${esc(title)}</strong><span class="badge" style="margin-left:6px">${esc(gearAccessoryKindLabel(host.kind))}</span></div><div class="inventory-row-actions">${wirelessControlHtml(entry, 'inventory')}<button class="icon-btn is-danger" type="button" data-action="remove-inventory-item" data-uid="${esc(entry.uid)}" aria-label="Убрать ${esc(title)}" title="Убрать">${icon('trash')}</button></div></div>
+      ${summary ? `<p class="inventory-row-summary">${esc(summary)}</p>` : ''}
+      <div class="inventory-row-fields optics-host-fields">
+        <label class="mini-field">Ёмкость устройства<select class="input" data-inventory-capacity="${esc(entry.uid)}" aria-label="Ёмкость устройства ${esc(title)}">${Array.from({ length: Math.max(1, host.maxCapacity - host.minCapacity + 1) }, (_unused, index) => host.minCapacity + index).map(value => `<option value="${value}"${value === capacity ? ' selected' : ''}>${value}</option>`).join('')}</select></label>
+        <span class="inventory-host-cost"><small>Цена устройства</small><strong>${fmtMoney(baseCost)}</strong></span>
+        <span class="inventory-host-cost"><small>Итого с комплектующими</small><strong>${fmtMoney(totalCost)}</strong></span>
+        <input class="note-input" type="text" data-inventory-field="note" data-uid="${esc(entry.uid)}" value="${esc(entry.note || '')}" placeholder="Заметка: модель, цвет, где лежит…" aria-label="Заметка к ${esc(title)}">
+      </div>
+      ${inventoryAccessoryPanelHtml(entry)}
+      ${wirelessNoteHtml(entry)}
+    </div>`;
+  }
+
   function inventoryRowHtml(entry) {
+    if (gearHostRule(entry.catalogId)) return inventoryHostRowHtml(entry);
     const catalogItem = GEAR_MISC_BY_ID.get(entry.catalogId);
     const summary = entry.summary || catalogItem?.summary || '';
     const rated = entry.isRated ?? catalogItem?.isRated;
@@ -7619,6 +7825,50 @@
     const list = entries || [];
     if (!list.length) return '<p class="save-note">Пока пусто. Добавьте расходники из базового набора или создайте свою позицию.</p>';
     return list.map(entry => inventoryRowHtml(entry)).join('');
+  }
+
+  function opticsEmptyStateHtml() {
+    return emptyState('gear', 'Оптических и аудиоустройств пока нет', 'Выберите очки, линзы, гарнитуру или другое устройство ниже, задайте ёмкость и установите нужные усилители.', '');
+  }
+
+  function opticsDeviceCardHtml(id, rule) {
+    const item = GEAR_MISC_BY_ID.get(id);
+    if (!item) return '';
+    const min = Math.max(1, int(rule.minCapacity, 1));
+    const max = Math.max(min, int(rule.maxCapacity, min));
+    const startingPrice = min * num(rule.costPerCapacity, 0);
+    return `<article class="optics-device-card" data-optics-device="${esc(id)}">
+      <div class="optics-device-head"><div><strong>${esc(gearHostTitle(item, rule))}</strong><span class="badge">${esc(gearAccessoryKindLabel(rule.kind))}</span></div><span class="optics-device-price" data-optics-price="${esc(id)}">${fmtMoney(startingPrice)}</span></div>
+      <p>${esc(item.summary || '')}</p>
+      <div class="optics-device-controls">
+        <label class="mini-field">Ёмкость<select class="input" data-optics-capacity="${esc(id)}" aria-label="Ёмкость устройства ${esc(item.name)}">${Array.from({ length: max - min + 1 }, (_unused, index) => min + index).map(value => `<option value="${value}">${value}</option>`).join('')}</select></label>
+        <button class="btn btn-sm btn-primary" type="button" data-action="add-optics-device" data-id="${esc(id)}">${icon('plus')} Добавить устройство</button>
+      </div>
+      <small class="optics-device-rate">${fmtMoney(rule.costPerCapacity)} за единицу ёмкости</small>
+    </article>`;
+  }
+
+  function opticsCatalogHtml() {
+    return `<div class="optics-device-grid">${Object.entries(GEAR_ACCESSORIES.hosts || {}).map(([id, rule]) => opticsDeviceCardHtml(id, rule)).join('')}</div>`;
+  }
+
+  function opticsOwnedHtml(entries = inventoryOpticsList()) {
+    return entries.length ? inventoryListHtml(entries) : opticsEmptyStateHtml();
+  }
+
+  function opticsPanelHtml(entries = inventoryOpticsList()) {
+    return `<section class="panel mt-16" id="opticsPanel">
+      <div class="panel-head">
+        <div><h2>Оптика и аудио <span class="badge">${entries.length}</span></h2><p>Очки, линзы, гоглы, гарнитура и микрофоны — это устройства с ёмкостью. Купите устройство нужной ёмкости, затем установите в него совместимые усилители зрения или слуха. Стоимость устройства — ёмкость × цена за единицу; усилители добавляют свою стоимость и занимают ёмкость.</p></div>
+      </div>
+      <div class="panel-body">
+        <div class="optics-howto"><span><strong>1.</strong> Выберите устройство и ёмкость ниже.</span><span><strong>2.</strong> Нажмите «Добавить устройство».</span><span><strong>3.</strong> В его карточке установите комплектующие из списка «Усилитель».</span></div>
+        <div class="save-note" id="opticsInventorySummary" style="margin:9px 0">${esc(inventorySummaryHtml(entries))}</div>
+        <div class="inventory-list" id="opticsOwnedList">${opticsOwnedHtml(entries)}</div>
+        <h3 class="section-subtitle">Добавить устройство</h3>
+        <div id="opticsCatalogHost">${opticsCatalogHtml()}</div>
+      </div>
+    </section>`;
   }
 
   function inventoryModalHtml() {
@@ -7674,13 +7924,15 @@
     modalRoot().innerHTML = inventoryModalHtml();
   }
 
-  function addInventoryItemFromCatalog(itemId, ratingValue = null) {
+  function addInventoryItemFromCatalog(itemId, ratingValue = null, capacityValue = null) {
     const item = GEAR_MISC_BY_ID.get(itemId);
     if (!item) return;
     if (!Array.isArray(state.character.inventory)) state.character.inventory = [];
-    const rated = Boolean(item.isRated);
+    const host = gearHostRule(item.id);
+    const rated = !host && Boolean(item.isRated);
     const rating = rated ? clamp(int(ratingValue, 1), 1, num(item.ratingMax, 6)) : null;
-    const cost = rated ? num(item.costPerRating, 0) * rating : num(item.cost, 0);
+    const capacity = host ? clamp(int(capacityValue, host.minCapacity), host.minCapacity, host.maxCapacity) : null;
+    const cost = host ? capacity * num(host.costPerCapacity, 0) : rated ? num(item.costPerRating, 0) * rating : num(item.cost, 0);
     const entry = {
       uid: uid('inventory'), catalogId: item.id, name: item.name, group: item.group || 'Прочее',
       qty: 1, cost, costKnown: true,
@@ -7689,6 +7941,12 @@
       summary: item.summary || '',
       wireless: true,
     };
+    if (host) {
+      entry.capacity = capacity;
+      entry.accessories = [];
+      entry.costKnown = true;
+      entry.note = '';
+    }
     const anchor = !inventoryModalState
       ? [...document.querySelectorAll('[data-action="add-inventory-item"]')].find(button => button.dataset.id === itemId && button.getBoundingClientRect().height > 0) || null
       : null;
@@ -7702,6 +7960,49 @@
       const delta = anchor.getBoundingClientRect().top - anchorTop;
       if (Math.abs(delta) > 0.5) scrollMainInstantlyBy(delta);
     }
+  }
+
+  function addInventoryAccessory(hostUid, selection) {
+    const entry = (state.character.inventory || []).find(item => item.uid === hostUid);
+    const host = gearHostRule(entry?.catalogId);
+    if (!entry || !host) return;
+    const [modId, ratingText] = String(selection || '').split(':');
+    const item = GEAR_MISC_BY_ID.get(modId);
+    const rule = gearModRule(modId);
+    if (!item || !rule || !gearModsForHost(entry.catalogId).some(mod => mod.id === modId)) {
+      showToast('Этот усилитель не подходит к устройству', 'error');
+      return;
+    }
+    if (!Array.isArray(entry.accessories)) entry.accessories = [];
+    if (entry.accessories.some(accessory => accessory.catalogId === modId)) {
+      showToast('Этот усилитель уже установлен', 'error');
+      return;
+    }
+    const rating = num(rule.maxRating, 0) > 1 ? clamp(int(ratingText, 1), 1, int(rule.maxRating, 1)) : null;
+    const capacity = gearModCapacity(rule, rating);
+    const used = entry.accessories.reduce((sum, accessory) => sum + num(accessory.capacity, 0), 0);
+    if (used + capacity > gearHostCapacity(entry)) {
+      showToast('Недостаточно свободной ёмкости устройства', 'error');
+      return;
+    }
+    entry.accessories.push({
+      uid: uid('accessory'), catalogId: modId, name: item.name, kind: rule.kind, rating,
+      capacity, cost: gearModCost(rule, rating), summary: item.summary || '',
+    });
+    saveState();
+    refreshGearInventoryPanels();
+    showToast(`Установлено: ${gearModLabel(modId, rule, rating)}`);
+  }
+
+  function removeInventoryAccessory(hostUid, accessoryUid) {
+    const entry = (state.character.inventory || []).find(item => item.uid === hostUid);
+    if (!entry || !Array.isArray(entry.accessories)) return;
+    const index = entry.accessories.findIndex(accessory => accessory.uid === accessoryUid);
+    if (index < 0) return;
+    const [removed] = entry.accessories.splice(index, 1);
+    saveState();
+    refreshGearInventoryPanels();
+    showToast(`Снято: ${removed.name}`, 'info');
   }
 
   function addCustomInventoryItem() {
@@ -7756,7 +8057,8 @@
   function updateGearTabCounts() {
     const ch = state.character;
     const counts = {
-      all: ch.weapons.length + ch.armor.length + inventoryStreetList().length + inventoryMatrixList().length,
+      all: ch.weapons.length + ch.armor.length + inventoryOpticsList().length + inventoryStreetList().length + inventoryMatrixList().length,
+      optics: inventoryOpticsList().length,
       street: inventoryStreetList().length,
       matrix: inventoryMatrixList().length,
     };
@@ -7808,6 +8110,18 @@
   function refreshGearInventoryPanels(appendEntry = null) {
     refreshStreetGearPanel(appendEntry);
     refreshMatrixGearPanel(appendEntry);
+    refreshOpticsPanel();
+  }
+
+  function refreshOpticsPanel() {
+    const entries = inventoryOpticsList();
+    const summary = document.getElementById('opticsInventorySummary');
+    if (summary) summary.textContent = inventorySummaryHtml(entries);
+    const list = document.getElementById('opticsOwnedList');
+    if (list) list.innerHTML = opticsOwnedHtml(entries);
+    const badge = document.querySelector('#opticsPanel .panel-head h2 .badge');
+    if (badge) badge.textContent = String(entries.length);
+    updateGearTabCounts();
   }
 
   function matrixCostValue() {
@@ -7823,7 +8137,7 @@
   }
 
   function setGearTab(tab) {
-    if (!['all', 'weapons', 'armor', 'street', 'matrix'].includes(tab)) return;
+    if (!['all', 'weapons', 'armor', 'optics', 'street', 'matrix'].includes(tab)) return;
     state.ui.gearTab = tab;
     saveState();
     renderView(false);
@@ -10169,6 +10483,22 @@
         addInventoryItemFromCatalog(actionElement.dataset.id, rating);
         break;
       }
+      case 'add-optics-device': {
+        const card = actionElement.closest('[data-optics-device]');
+        const capacity = card?.querySelector('[data-optics-capacity]')?.value;
+        addInventoryItemFromCatalog(actionElement.dataset.id, null, capacity);
+        break;
+      }
+      case 'add-inventory-accessory': {
+        const hostUid = actionElement.dataset.uid;
+        const select = [...document.querySelectorAll('[data-inventory-accessory-select]')].find(node => node.dataset.inventoryAccessorySelect === hostUid);
+        addInventoryAccessory(hostUid, select?.value || '');
+        break;
+      }
+      case 'remove-inventory-accessory': {
+        removeInventoryAccessory(actionElement.dataset.uid, actionElement.dataset.accessoryUid);
+        break;
+      }
       case 'add-custom-inventory-item':
         addCustomInventoryItem();
         break;
@@ -10379,6 +10709,29 @@
     }
   }
 
+  function applyNumericBinding(target, live = false) {
+    const path = target.dataset.numBind;
+    if (!path || (live && !Number.isFinite(Number(target.value)))) return;
+    let value = num(target.value, 0);
+    if (path === 'creation.karmaToNuyen') {
+      value = clamp(Math.round(value), 0, 10);
+    } else if (path === 'karmaBase') {
+      value = Math.max(0, Math.round(value));
+    } else if (path === 'edge' || path === 'magic' || path === 'resonance') {
+      value = Math.max(0, Math.round(value));
+    } else if (path.startsWith('attributes.')) {
+      value = Math.max(0, Math.round(value));
+    } else if (path.startsWith('attrBonus.') || path.startsWith('adjustments.')) {
+      value = Math.round(value);
+    }
+    if (!live) target.value = String(value);
+    setByPath(state.character, path, value);
+    if (path === 'karmaBase') syncKarmaBalance();
+    saveState();
+    if (state.ui.activeTab === 'character' && !path.startsWith('creation.') && path !== 'karmaBase') refreshCharacterDerived();
+    else if (!live) renderView(true);
+  }
+
   function handleInput(event) {
     const target = event.target;
     if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLSelectElement)) return;
@@ -10455,6 +10808,10 @@
     }
     if (target.matches('[data-arr][data-key]') && target.tagName !== 'SELECT' && target.type !== 'number') {
       updateArrayText(target);
+    }
+    if (target.matches('[data-num-bind]')) {
+      const path = target.dataset.numBind || '';
+      if (path.startsWith('adjustments.') || path.startsWith('attrBonus.')) applyNumericBinding(target, true);
     }
   }
 
@@ -10572,6 +10929,38 @@
       saveState();
       return;
     }
+    if (target.matches('[data-inventory-capacity]')) {
+      const entry = (state.character.inventory || []).find(item => item.uid === target.dataset.inventoryCapacity);
+      const host = gearHostRule(entry?.catalogId);
+      if (entry && host) {
+        const requested = clamp(int(target.value, host.minCapacity), host.minCapacity, host.maxCapacity);
+        const used = gearHostAccessories(entry).reduce((sum, accessory) => sum + num(accessory.capacity, 0), 0);
+        if (requested < used) {
+          target.value = String(gearHostCapacity(entry));
+          showToast(`Нельзя уменьшить ёмкость ниже ${used}: столько занимают установленные комплектующие`, 'error', 4400);
+          return;
+        }
+        entry.capacity = requested;
+        entry.cost = requested * num(host.costPerCapacity, 0);
+        entry.costKnown = true;
+        saveState();
+        if (inventoryModalState) renderInventoryModal();
+        else if (['gear', 'matrix'].includes(state.ui.activeTab)) refreshGearInventoryPanels();
+        else renderView(false);
+      }
+      return;
+    }
+    if (target.matches('[data-optics-capacity]')) {
+      const id = target.dataset.opticsCapacity;
+      const host = gearHostRule(id);
+      const card = target.closest('[data-optics-device]');
+      const price = card?.querySelector('[data-optics-price]');
+      if (host && price) {
+        const capacity = clamp(int(target.value, host.minCapacity), host.minCapacity, host.maxCapacity);
+        price.textContent = fmtMoney(capacity * num(host.costPerCapacity, 0));
+      }
+      return;
+    }
     if (target.matches('[data-inventory-field]')) {
       const entry = (state.character.inventory || []).find(item => item.uid === target.dataset.uid);
       if (entry) {
@@ -10664,25 +11053,7 @@
       return;
     }
     if (target.matches('[data-num-bind]')) {
-      const path = target.dataset.numBind;
-      let value = num(target.value, 0);
-      if (path === 'creation.karmaToNuyen') {
-        value = clamp(Math.round(value), 0, 10);
-      } else if (path === 'karmaBase') {
-        value = Math.max(0, Math.round(value));
-      } else if (path === 'edge' || path === 'magic' || path === 'resonance') {
-        value = Math.max(0, Math.round(value));
-      } else if (path.startsWith('attributes.')) {
-        value = Math.max(0, Math.round(value));
-      } else if (path.startsWith('attrBonus.') || path.startsWith('adjustments.')) {
-        value = Math.round(value);
-      }
-      target.value = String(value);
-      setByPath(state.character, path, value);
-      if (path === 'karmaBase') syncKarmaBalance();
-      saveState();
-      if (state.ui.activeTab === 'character' && !path.startsWith('creation.') && path !== 'karmaBase') refreshCharacterDerived();
-      else renderView(true);
+      applyNumericBinding(target, false);
       return;
     }
     if (target.matches('select[data-arr]')) {

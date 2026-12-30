@@ -178,7 +178,7 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.26, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.26', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.27, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.27', JSON.stringify({ version: initial.version }));
   check('Все 15 разделов навигации на месте', initial.nav === 15, `получено ${initial.nav}`);
   check('Вкладки «Создание» и «Персонаж» поменяны местами', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Обзор|Создание|Персонаж');
   check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
@@ -2012,7 +2012,7 @@ async function testFlow() {
     const tabs = [...document.querySelectorAll('.gear-tab')].map(tab => tab.textContent.replace(/\\s+/g, ' ').trim());
     return { tabs, oldButton: Boolean(document.querySelector('[data-action="open-inventory"]')), street: Boolean(document.getElementById('streetGearPanel')), deck: Boolean(document.getElementById('cyberdeckPanel')), matrixPanel: Boolean(document.getElementById('matrixGearPanel')), matrixTab: Boolean(document.querySelector('.gear-tab[data-tab="matrix"]')) };
   })()`);
-  check('Снаряжение объединяет оружие, броню, уличное снаряжение и снаряжение нетраннера; кибердека вынесена в «Матрицу»', gearWorkspace.tabs.length === 5 && gearWorkspace.tabs.some(label => label.startsWith('Уличное снаряжение')) && gearWorkspace.tabs.some(label => label.startsWith('Снаряжение нетраннера')) && !gearWorkspace.tabs.some(label => label.startsWith('Кибердека')) && !gearWorkspace.oldButton && gearWorkspace.street && gearWorkspace.matrixPanel && gearWorkspace.matrixTab && !gearWorkspace.deck, JSON.stringify(gearWorkspace.tabs));
+  check('Снаряжение объединяет оружие, броню, оптику и аудио, уличное снаряжение и снаряжение нетраннера; кибердека вынесена в «Матрицу»', gearWorkspace.tabs.length === 6 && gearWorkspace.tabs.some(label => label.startsWith('Оптика и аудио')) && gearWorkspace.tabs.some(label => label.startsWith('Уличное снаряжение')) && gearWorkspace.tabs.some(label => label.startsWith('Снаряжение нетраннера')) && !gearWorkspace.tabs.some(label => label.startsWith('Кибердека')) && !gearWorkspace.oldButton && gearWorkspace.street && gearWorkspace.matrixPanel && gearWorkspace.matrixTab && !gearWorkspace.deck, JSON.stringify(gearWorkspace.tabs));
   const streetCatalogData = await evaluate(`(() => {
     const items = SR_DATA.gearMisc || [];
     const groups = [...new Set(items.map(item => item.group).filter(Boolean))];
@@ -2110,6 +2110,145 @@ async function testFlow() {
   await sleep(120);
   const streetClosed = await evaluate(`({ resultsGone: !document.getElementById('streetResults'), expanded: document.querySelector('[data-action="toggle-street-catalog"]')?.getAttribute('aria-expanded') === 'false', sameView: document.querySelector('.view') === window.__streetOpenView, entering: !!document.querySelector('.view.is-entering') })`);
   check('Каталог уличного снаряжения сворачивается обратно без пересоздания страницы', streetClosed.resultsGone && streetClosed.expanded && streetClosed.sameView, JSON.stringify(streetClosed));
+
+  // --- Optics & audio: devices with capacity and compatible visual/audio enhancements ---
+  await reloadToDemo();
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for optics/audio');
+  const opticsGearTotalBefore = await evaluate(`(() => {
+    const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость снаряжения');
+    return Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10);
+  })()`);
+  await click('.gear-tab[data-tab="optics"]');
+  await sleep(180);
+  const opticsWorkspace = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('#opticsPanel [data-optics-device]')];
+    const names = cards.map(card => card.querySelector('strong')?.textContent.trim() || '');
+    const glasses = cards.find(card => card.dataset.opticsDevice === 'sr5-street-027');
+    const headset = cards.find(card => card.dataset.opticsDevice === 'sr5-street-043');
+    const activeTab = document.querySelector('.gear-tab.is-active')?.dataset.tab || '';
+    return {
+      panel: Boolean(document.getElementById('opticsPanel')), activeTab, names,
+      glassesCapacityOptions: glasses?.querySelectorAll('[data-optics-capacity] option').length || 0,
+      glassesPrice: glasses?.querySelector('[data-optics-price]')?.textContent.trim() || '',
+      headsetTitle: headset?.querySelector('strong')?.textContent.trim() || '',
+      emptyOwned: Boolean(document.querySelector('#opticsOwnedList .empty-state')),
+      street: Boolean(document.getElementById('streetGearPanel')), matrix: Boolean(document.getElementById('matrixGearPanel')),
+    };
+  })()`);
+  check('Вкладка «Оптика и аудио» отдельно показывает очки, линзы, гоглы, гарнитуру и микрофоны — всего 11 устройств с выбором ёмкости', opticsWorkspace.panel && opticsWorkspace.activeTab === 'optics' && opticsWorkspace.names.length === 11 && ['Очки', 'Линзы', 'Гоглы', 'Бинокль', 'Монокль', 'Камера', 'Гарнитура (наушники)', 'Ушной вкладыш (наушники-вкладыши)', 'Направленный микрофон', 'Всенаправленный микрофон', 'Лазерный микрофон'].every(name => opticsWorkspace.names.includes(name)) && opticsWorkspace.glassesCapacityOptions === 4 && opticsWorkspace.glassesPrice === '100 ¥' && opticsWorkspace.headsetTitle === 'Гарнитура (наушники)' && opticsWorkspace.emptyOwned && !opticsWorkspace.street && !opticsWorkspace.matrix, JSON.stringify(opticsWorkspace));
+
+  await setValue('[data-optics-device="sr5-street-027"] [data-optics-capacity]', '3', 'change');
+  await sleep(120);
+  const opticsGlassesPrice = await text('[data-optics-device="sr5-street-027"] [data-optics-price]');
+  await click('[data-optics-device="sr5-street-027"] [data-action="add-optics-device"]');
+  await sleep(220);
+  const opticsGlassesAdded = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.catalogId === 'sr5-street-027');
+    const row = document.querySelector('#opticsOwnedList [data-inventory-host]');
+    return { priceBeforeAdd: ${JSON.stringify(opticsGlassesPrice)}, capacity: entry?.capacity, cost: entry?.cost, accessories: entry?.accessories?.length, rows: document.querySelectorAll('#opticsOwnedList .inventory-row').length, rowText: row?.textContent.replace(/\\s+/g, ' ').trim() || '', optionValues: [...(row?.querySelectorAll('[data-inventory-accessory-select] option') || [])].map(option => option.value) };
+  })()`);
+  check('Очки за 100 ¥/ёмкость: выбор ёмкости 3 сразу показывает 300 ¥, добавление создаёт устройство с 3 свободными слотами и списком усилителей зрения', opticsGlassesPrice === '300 ¥' && opticsGlassesAdded.priceBeforeAdd === '300 ¥' && opticsGlassesAdded.capacity === 3 && opticsGlassesAdded.cost === 300 && opticsGlassesAdded.accessories === 0 && opticsGlassesAdded.rows === 1 && opticsGlassesAdded.rowText.includes('Занято 0 из 3 ёмкости') && opticsGlassesAdded.optionValues.includes('sr5-street-034') && opticsGlassesAdded.optionValues.includes('sr5-street-039:2') && !opticsGlassesAdded.optionValues.includes('sr5-street-047:1'), JSON.stringify(opticsGlassesAdded));
+
+  await setValue('[data-inventory-accessory-select]', 'sr5-street-039:2', 'change');
+  await click('#opticsOwnedList [data-action="add-inventory-accessory"]');
+  await sleep(180);
+  await setValue('[data-inventory-accessory-select]', 'sr5-street-034', 'change');
+  await click('#opticsOwnedList [data-action="add-inventory-accessory"]');
+  await sleep(180);
+  const opticsGlassesModded = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.catalogId === 'sr5-street-027');
+    const row = document.querySelector('#opticsOwnedList [data-inventory-host]');
+    return { capacity: entry?.capacity, hostCost: entry?.cost, totalCost: entry?.cost + (entry?.accessories || []).reduce((sum, item) => sum + item.cost, 0), accessories: (entry?.accessories || []).map(item => ({ catalogId: item.catalogId, rating: item.rating, capacity: item.capacity, cost: item.cost })), rowText: row?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('В очки на 3 ёмкости устанавливаются «Усиление зрения» рейтинга 2 (занимает 2, стоит 1 000 ¥) и «Сумеречное Зрение» (1 ёмкость, 500 ¥)', opticsGlassesModded.capacity === 3 && opticsGlassesModded.hostCost === 300 && opticsGlassesModded.totalCost === 1800 && JSON.stringify(opticsGlassesModded.accessories) === JSON.stringify([{ catalogId: 'sr5-street-039', rating: 2, capacity: 2, cost: 1000 }, { catalogId: 'sr5-street-034', rating: null, capacity: 1, cost: 500 }]) && opticsGlassesModded.rowText.includes('Занято 3 из 3 ёмкости') && opticsGlassesModded.rowText.includes('Итого с комплектующими1 800 ¥') && opticsGlassesModded.rowText.includes('Свободной ёмкости не хватает'), JSON.stringify(opticsGlassesModded));
+
+  await setValue('[data-inventory-capacity]', '1', 'change');
+  await sleep(160);
+  const opticsShrinkBlocked = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.catalogId === 'sr5-street-027');
+    return { capacity: entry?.capacity, selected: document.querySelector('[data-inventory-capacity]')?.value || '', lastToast: [...document.querySelectorAll('.toast')].pop()?.textContent || '' };
+  })()`);
+  check('Нельзя уменьшить ёмкость очков ниже занятой: значение возвращается к 3 и показывается понятное объяснение', opticsShrinkBlocked.capacity === 3 && opticsShrinkBlocked.selected === '3' && opticsShrinkBlocked.lastToast.includes('Нельзя уменьшить ёмкость ниже 3'), JSON.stringify(opticsShrinkBlocked));
+
+  await setValue('[data-inventory-capacity]', '4', 'change');
+  await sleep(160);
+  const opticsCapacityUp = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.catalogId === 'sr5-street-027');
+    return { capacity: entry?.capacity, cost: entry?.cost, rowText: document.querySelector('#opticsOwnedList [data-inventory-host]')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('Увеличение ёмкости очков до 4 пересчитывает цену устройства до 400 ¥ и итог с комплектующими до 1 900 ¥', opticsCapacityUp.capacity === 4 && opticsCapacityUp.cost === 400 && opticsCapacityUp.rowText.includes('Занято 3 из 4 ёмкости') && opticsCapacityUp.rowText.includes('Итого с комплектующими1 900 ¥'), JSON.stringify(opticsCapacityUp));
+
+  const removedTwilight = await evaluate(`(() => {
+    const row = document.querySelector('#opticsOwnedList [data-inventory-host]');
+    const item = [...(row?.querySelectorAll('.inventory-accessories-list li') || [])].find(node => node.textContent.includes('Сумеречное Зрение'));
+    item?.querySelector('[data-action="remove-inventory-accessory"]')?.click();
+    return Boolean(item);
+  })()`);
+  await sleep(180);
+  const opticsAfterRemove = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.catalogId === 'sr5-street-027');
+    return { capacity: entry?.capacity, accessories: entry?.accessories?.map(item => item.catalogId), rowText: document.querySelector('#opticsOwnedList [data-inventory-host]')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('Комплектующую можно снять: «Сумеречное Зрение» освобождает ёмкость, а «Усиление зрения» остаётся', removedTwilight && opticsAfterRemove.capacity === 4 && JSON.stringify(opticsAfterRemove.accessories) === JSON.stringify(['sr5-street-039']) && opticsAfterRemove.rowText.includes('Занято 2 из 4 ёмкости') && opticsAfterRemove.rowText.includes('Итого с комплектующими1 400 ¥'), JSON.stringify(opticsAfterRemove));
+
+  await setValue('[data-optics-device="sr5-street-043"] [data-optics-capacity]', '3', 'change');
+  await click('[data-optics-device="sr5-street-043"] [data-action="add-optics-device"]');
+  await sleep(220);
+  const headsetFirstOption = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#opticsOwnedList [data-inventory-host]')].find(node => node.textContent.includes('Гарнитура'));
+    const select = row?.querySelector('[data-inventory-accessory-select]');
+    const values = [...(select?.options || [])].map(option => option.value);
+    if (select) { select.value = 'sr5-street-047:1'; select.dispatchEvent(new Event('change', { bubbles: true })); }
+    row?.querySelector('[data-action="add-inventory-accessory"]')?.click();
+    return { values, clicked: Boolean(select) };
+  })()`);
+  await sleep(200);
+  const headsetSecondOption = await evaluate(`(() => {
+    const row = [...document.querySelectorAll('#opticsOwnedList [data-inventory-host]')].find(node => node.textContent.includes('Гарнитура'));
+    const select = row?.querySelector('[data-inventory-accessory-select]');
+    const values = [...(select?.options || [])].map(option => option.value);
+    if (select) { select.value = 'sr5-street-049'; select.dispatchEvent(new Event('change', { bubbles: true })); }
+    row?.querySelector('[data-action="add-inventory-accessory"]')?.click();
+    return { values, clicked: Boolean(select) };
+  })()`);
+  await sleep(220);
+  const headsetResult = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.catalogId === 'sr5-street-043');
+    const row = [...document.querySelectorAll('#opticsOwnedList [data-inventory-host]')].find(node => node.textContent.includes('Гарнитура'));
+    const totalBox = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость снаряжения');
+    return { capacity: entry?.capacity, hostCost: entry?.cost, accessories: (entry?.accessories || []).map(item => ({ catalogId: item.catalogId, rating: item.rating, capacity: item.capacity, cost: item.cost })), rowText: row?.textContent.replace(/\\s+/g, ' ').trim() || '', gearTotal: Number.parseInt((totalBox?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10), summary: document.getElementById('opticsInventorySummary')?.textContent || '' };
+  })()`);
+  check('Гарнитура (наушники) с ёмкостью 3 принимает «Усиление слуха» рейтинга 1 и «Пространственное распознавание»; в списке только совместимые аудиоусилители', headsetFirstOption.clicked && headsetFirstOption.values.includes('sr5-street-047:1') && headsetFirstOption.values.includes('sr5-street-049') && !headsetFirstOption.values.includes('sr5-street-034') && headsetSecondOption.clicked && headsetResult.capacity === 3 && headsetResult.hostCost === 150 && JSON.stringify(headsetResult.accessories) === JSON.stringify([{ catalogId: 'sr5-street-047', rating: 1, capacity: 1, cost: 500 }, { catalogId: 'sr5-street-049', rating: null, capacity: 2, cost: 1000 }]) && headsetResult.rowText.includes('Занято 3 из 3 ёмкости') && headsetResult.rowText.includes('Итого с комплектующими1 650 ¥'), JSON.stringify({ headsetFirstOption, headsetSecondOption, headsetResult }));
+  check('Стоимость устройств и установленных комплектующих входит в общий бюджет снаряжения: 1 400 ¥ за очки + 1 650 ¥ за гарнитуру = +3 050 ¥', headsetResult.gearTotal - opticsGearTotalBefore === 3050 && headsetResult.summary.replace(/\u00a0/g, ' ').includes('3 050 ¥'), JSON.stringify({ before: opticsGearTotalBefore, after: headsetResult.gearTotal, summary: headsetResult.summary }));
+  await sleep(4800);
+  await evaluate("document.getElementById('opticsPanel')?.scrollIntoView({ block: 'start' })");
+  await sleep(150);
+  await screenshot('104-optics-accessories.png');
+
+  await evaluate(`(() => {
+    const saved = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    saved.character.inventory.push({ uid: 'legacy-glasses', catalogId: 'sr5-street-027', name: 'Очки', group: 'Оптика', qty: 1, cost: 0, summary: 'Носятся на переносице.', wireless: true });
+    saved.ui.gearTab = 'optics';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(saved));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('.view-title')", 'optics after legacy import');
+  await sleep(200);
+  const opticsLegacy = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const entry = c.inventory.find(item => item.uid === 'legacy-glasses');
+    const row = [...document.querySelectorAll('#opticsOwnedList [data-inventory-host]')].find(node => node.textContent.includes('Занято 0 из 1 ёмкости'));
+    return { capacity: entry?.capacity, cost: entry?.cost, accessories: entry?.accessories?.length, wired: entry?.wireless === true, rowFound: Boolean(row), rowText: row?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+  })()`);
+  check('Старые очки без ёмкости и комплектующих при загрузке автоматически получают минимальную ёмкость 1 за 100 ¥ и становятся настраиваемыми', opticsLegacy.capacity === 1 && opticsLegacy.cost === 100 && opticsLegacy.accessories === 0 && opticsLegacy.wired && opticsLegacy.rowFound && opticsLegacy.rowText.includes('Ёмкость устройства') && opticsLegacy.rowText.includes('Комплектующие'), JSON.stringify(opticsLegacy));
 
   // --- Armor modifications and cyberdeck workspace ---
   await reloadToDemo();
@@ -3067,6 +3206,72 @@ async function testFlow() {
   })()`);
   check('Ручная поправка показана отдельным источником, складывается с авто, а совпадение целей вызывает предупреждение о двойном счёте', manualOverlap.warning.includes('Автобонусы уже учтены') && manualOverlap.warning.includes('Реакция: вручную +1') && manualOverlap.manualCount === 1 && manualOverlap.manual[0].target === 'attr:reaction' && manualOverlap.manual[0].effect === 'Реакция +1' && manualOverlap.manual[0].source === 'Вручную' && manualOverlap.manual[0].detail.includes('Колонка «Бонус»') && manualOverlap.reactionPool === '6', JSON.stringify(manualOverlap));
 
+  // --- Mnemonic enhancer auto limit and live manual Mental Limit correction ---
+  await reloadToDemo();
+  const mnemonicBaseline = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('.limit-card')].find(node => node.querySelector('.limit-label')?.textContent.trim() === 'Ментальный');
+    return { value: card?.querySelector('.limit-value')?.textContent.trim() || '', source: card?.querySelector('.limit-source')?.textContent.trim() || '' };
+  })()`);
+  await click('#mainNav [data-nav="augments"]');
+  await sleep(180);
+  await click('#mainContent .view-head [data-action="open-picker"]');
+  await waitFor("!!document.getElementById('pickerSearch')", 'mnemonic picker');
+  await setValue('#pickerSearch', 'мнемонический');
+  await waitFor("!!document.querySelector('#pickerResults .picker-row')", 'mnemonic result');
+  await click('#pickerResults .picker-row');
+  await waitFor("!!document.getElementById('addAugmentRating')", 'mnemonic rating dialog');
+  await setValue('#addAugmentRating', '1', 'change');
+  await click('[data-action="confirm-add-augment"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'mnemonic added');
+  await sleep(180);
+  const mnemonicCard = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const item = c.augments.find(augment => augment.name.includes('Мнемонический усилитель'));
+    const card = [...document.querySelectorAll('#mainContent .item-card')].find(node => node.querySelector('.item-title')?.textContent.includes('Мнемонический'));
+    return { rating: item?.rating, kind: item?.kind, bonusChips: card?.querySelector('.auto-bonus-chips')?.textContent.replace(/\\s+/g, ' ').trim() || card?.textContent.replace(/\\s+/g, ' ').match(/Ментальный предел[^.]{0,70}/)?.[0] || '', cardText: card?.textContent.replace(/\\s+/g, ' ').trim().slice(0, 500) || '' };
+  })()`);
+  await click('#mainNav [data-nav="overview"]');
+  await sleep(220);
+  const mnemonicAuto = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('.limit-card')].find(node => node.querySelector('.limit-label')?.textContent.trim() === 'Ментальный');
+    const rows = [...document.querySelectorAll('#overviewBonuses .bonus-row')].map(row => row.textContent.replace(/\\s+/g, ' ').trim()).filter(text => text.includes('Мнемонический'));
+    return { baseline: ${JSON.stringify(mnemonicBaseline)}, value: card?.querySelector('.limit-value')?.textContent.trim() || '', source: card?.querySelector('.limit-source')?.textContent.trim() || '', rows };
+  })()`);
+  check('Мнемонический усилитель рейтинга 1 автоматически поднимает ментальный предел с 5 до 6, даёт +1к6 к Памяти и показывает источник в карточке предела', mnemonicCard.rating === 1 && mnemonicCard.kind === 'bioware' && mnemonicAuto.baseline.value === '5' && mnemonicAuto.value === '6' && mnemonicAuto.source === 'база 5 · импланты +1' && mnemonicAuto.rows.length === 2 && mnemonicAuto.rows.some(text => text.includes('Ментальный предел +1')) && mnemonicAuto.rows.some(text => text.includes('Память +1к6')), JSON.stringify({ mnemonicCard, mnemonicAuto }));
+  await click('#mainNav [data-nav="character"]');
+  await sleep(180);
+  const mentalBeforeTyping = await text('[data-derived="limits"]');
+  await evaluate(`(() => {
+    const input = document.querySelector('[data-num-bind="adjustments.mentalLimit"]');
+    input.focus();
+    input.value = '1';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  await sleep(140);
+  const mentalWhileTyping = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    return { stored: c.adjustments.mentalLimit, summary: document.querySelector('[data-derived="limits"]')?.textContent.trim() || '', value: document.querySelector('[data-num-bind="adjustments.mentalLimit"]')?.value || '' };
+  })()`);
+  await evaluate(`(() => {
+    const input = document.querySelector('[data-num-bind="adjustments.mentalLimit"]');
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await sleep(140);
+  const mentalAfterBlur = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    return { stored: c.adjustments.mentalLimit, summary: document.querySelector('[data-derived="limits"]')?.textContent.trim() || '' };
+  })()`);
+  check('Ручная поправка +1 к ментальному пределу применяется сразу при вводе цифры (без потери фокуса), не удваивается после blur и даёт 7 / 5 / 6', mentalBeforeTyping === '6 / 5 / 6' && mentalWhileTyping.stored === 1 && mentalWhileTyping.summary === '7 / 5 / 6' && mentalWhileTyping.value === '1' && mentalAfterBlur.stored === 1 && mentalAfterBlur.summary === '7 / 5 / 6', JSON.stringify({ mentalBeforeTyping, mentalWhileTyping, mentalAfterBlur }));
+  await click('#mainNav [data-nav="overview"]');
+  await sleep(180);
+  const mentalOverview = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('.limit-card')].find(node => node.querySelector('.limit-label')?.textContent.trim() === 'Ментальный');
+    return { value: card?.querySelector('.limit-value')?.textContent.trim() || '', source: card?.querySelector('.limit-source')?.textContent.trim() || '', bonusRows: [...document.querySelectorAll('#overviewBonuses .bonus-row')].map(row => row.textContent.replace(/\\s+/g, ' ').trim()).filter(text => text.includes('Поправка к ментальному пределу')).length };
+  })()`);
+  check('На обзоре ментальный предел 7 разложен на базу 5, имплант +1 и ручную поправку +1 — видно обе составляющие', mentalOverview.value === '7' && mentalOverview.source === 'база 5 · импланты +1 · вручную +1' && mentalOverview.bonusRows === 1, JSON.stringify(mentalOverview));
+
   // --- GitHub Releases updater: startup/manual check, banner, checksum handoff, staged install and Android link ---
   const updateMockHash = 'a'.repeat(64);
   const updateMockExeUrl = 'https://github.com/Baraikan/shadowrun5-character-sheet/releases/download/v1.99/ShadowrunSheet5.exe';
@@ -3107,18 +3312,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.26';
+    window.__updaterMockRelease.tag_name = 'v1.27';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.26 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.26' && updaterCurrent.currentVersion === '1.26' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.26'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.27 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.27' && updaterCurrent.currentVersion === '1.27' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.27'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.26' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.27' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');
