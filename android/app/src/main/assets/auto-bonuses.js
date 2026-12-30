@@ -38,7 +38,28 @@
     { id: 'mnemonic-enhancer', source: 'augment', itemKinds: ['bioware'], names: ['Мнемонический усилитель'], effects: [{ target: 'mentalLimit', perRating: 1 }, { target: 'memory', perRating: 1 }] },
     { id: 'symbiotes', source: 'augment', itemKinds: ['bioware'], names: ['Симбиоты'], effects: [{ target: 'skill:Первая Помощь', perRating: 1 }] },
     { id: 'synthacardium', source: 'augment', itemKinds: ['bioware'], names: ['Синтекардиум'], effects: [{ target: 'skillGroup:Атлетика', perRating: 1 }] },
-    { id: 'synch', source: 'augment', itemKinds: ['geneware'], names: ['Синхронизиция', 'Синхронизация'], effects: [{ target: 'skill:Проницательность', flat: 1 }] },
+    // Synch/Синхронизиция: +1 к Проницательности начинает работать только
+    // после первого действия в бою/сцене. По умолчанию выключен — тумблер
+    // «После первого действия» в карточке включает бонус.
+    { id: 'synch', source: 'augment', itemKinds: ['geneware'], names: ['Синхронизиция', 'Синхронизация'], condition: 'scene', conditionLabel: 'После первого действия в бою/сцене', effects: [{ target: 'skill:Проницательность', flat: 1 }] },
+
+    // ---------- Условные бонусы и выбор цели ----------
+    // Смартлинк: +2 кубика атаки (и +2 Точности, уже указанной в скобках
+    // в характеристике оружия) для смартгана при беспроводном соединении.
+    { id: 'smartlink', source: 'augment', names: ['Смартлинк'], condition: 'wireless', conditionLabel: 'Беспроводной смартлинк', effects: [{ target: 'smartlinkDice', flat: 2 }] },
+    // Тетрахромность: +3 к визуальной Проницательности при обычном свете.
+    { id: 'tetrachromacy', source: 'augment', itemKinds: ['geneware'], names: ['Тетрахромность'], condition: 'scene', conditionLabel: 'Обычный свет', effects: [{ target: 'skill:Проницательность', flat: 3 }] },
+    // Регистратор рефлексов настраивается на конкретный навык. Цель
+    // выбирается в карточке импланта; до выбора бонус не применяется.
+    { id: 'reflex-recorder', source: 'augment', itemKinds: ['bioware'], names: ['Регистратор рефлексов'], choice: 'skillDice', effects: [{ target: '{target}', flat: 1 }] },
+
+    // ---------- Качества ----------
+    { id: 'toughness', source: 'quality', names: ['Стойкость'], effects: [{ target: 'soak', flat: 1 }] },
+    { id: 'high-pain-tolerance', source: 'quality', names: ['Высокая Болевая Устойчивость'], effects: [{ target: 'woundOffset', perRating: 1 }] },
+    { id: 'quick-healer', source: 'quality', names: ['Быстрое Исцеление'], effects: [{ target: 'skill:Медицина', flat: 2 }, { target: 'skill:Первая Помощь', flat: 2 }] },
+
+    // ---------- Броня: беспроводные бонусы ----------
+    { id: 'argentum-coat', source: 'armor', names: ['Пальто Аргентум'], condition: 'wireless', conditionLabel: 'Беспроводной бонус пальто', effects: [{ target: 'socialLimit', flat: 1 }, { target: 'skillGroup:Влияние', flat: 1 }, { target: 'skillGroup:Притворство', flat: 1 }, { target: 'skill:Запугивание', flat: 1 }] },
 
     // ---------- Силы адепта ----------
     { id: 'combat-sense', source: 'power', names: ['Боевое Чутьё'], effects: [{ target: 'dodge', perRating: 1 }] },
@@ -51,5 +72,53 @@
     { id: 'improved-physical-attribute', source: 'power', names: ['Усиленный Физический Атрибут'], choice: 'physicalAttr', effects: [{ target: '{target}', perRating: 1 }] },
     { id: 'improved-ability', source: 'power', names: ['Усиленная Эффективность'], choice: 'skill', effects: [{ target: '{target}', perRating: 1 }] },
     { id: 'improved-potential', source: 'power', names: ['Повышенный Потенциал'], choice: 'limit', effects: [{ target: '{target}', perRating: 1 }] },
+  ];
+
+  /*
+   * Эффекты, которые нельзя честно сложить в постоянные показатели
+   * (ситуативные сопротивления, ручные пересчёты, штрафы за вторую руку).
+   * Панель «Бонусы, не учтённые автоматически» показывает их рядом с
+   * автобонусами: источник → эффект → куда применяется.
+   */
+  window.SR5_MANUAL_BONUS_NOTES = [
+    { id: 'ambidextrous', source: 'quality', names: ['Амбидекстр'], effect: 'Нет штрафа за левую руку', where: 'Проверки двумя руками' },
+    { id: 'biocompatibility', source: 'quality', names: ['Биологическая совместимость', 'Биокомпат', 'Biocompatibility'], effect: 'Сущность имплантов одного типа снижена (обычно на 10%) — проверьте расчёт вручную', where: 'Сущность и бюджет имплантов' },
+    { id: 'pain-editor', source: 'augment', names: ['Редактор боли', 'Pain Editor'], effect: 'Игнорирует штрафы от ран; уточните −1 к Интуиции и +1 к Силе Воли по книге', where: 'Ранения, Сила Воли, Интуиция' },
+    { id: 'tetrachromacy-lowlight', source: 'augment', names: ['Тетрахромность'], effect: 'Сумеречное зрение работает как дневное', where: 'Восприятие в сумерках' },
+    { id: 'armor-chemical', source: 'armormod', names: ['Химзащита'], effect: 'Рейтинг добавляется к проверкам сопротивления контактным токсинам', where: 'Сопротивление токсинам' },
+    { id: 'armor-nonconductive', source: 'armormod', names: ['Непроводящая'], effect: 'Рейтинг добавляется к Броне при сопротивлении электрическому урону', where: 'Сопротивление электричеству' },
+    { id: 'armor-thermal', source: 'armormod', names: ['Гаситель Температуры'], effect: 'Рейтинг добавляется к пределу Скрытности против термографического зрения', where: 'Предел Скрытности' },
+    { id: 'armor-insulation', source: 'armormod', names: ['Утеплитель'], effect: 'Рейтинг добавляется к Броне при сопротивлении холоду', where: 'Сопротивление холоду' },
+    { id: 'armor-fire', source: 'armormod', names: ['Сопротивление Огню'], effect: 'Рейтинг добавляется к Броне при сопротивлении огню и возгоранию', where: 'Сопротивление огню' },
+  ];
+
+  /*
+   * Несовместимые импланты. maxTogether — сколько записей из names может
+   * быть установлено одновременно; conflictsWith — пары, которые нельзя
+   * сочетать (но можно сочетать друг с другом, например мускульная
+   * аугментация и мышечный тоник).
+   */
+  window.SR5_AUGMENT_CONFLICTS = [
+    {
+      id: 'initiative-boosters', label: 'Рефлексы и инициатива', maxTogether: 1,
+      names: ['Вшитые рефлексы', 'Синаптический усилитель', 'Ускоренные рефлексы'],
+      message: 'Вшитые рефлексы, Синаптический усилитель и Ускоренные рефлексы несовместимы между собой',
+    },
+    {
+      id: 'muscle-replacement', label: 'Замена мышц',
+      names: ['Замена мышц'], conflictsWith: ['Мускульная аугментация', 'Мышечный тоник'],
+      message: 'Замена мышц несовместима с Мускульной аугментацией и Мышечным тоником',
+    },
+    {
+      id: 'skin-armor', label: 'Кожа и броня',
+      names: ['Кожное покрытие'], conflictsWith: ['Ортокожа'],
+      message: 'Кожное покрытие несовместимо с Ортокожей',
+    },
+    {
+      id: 'bone-lacing', label: 'Кости', group: 'Бодивэр',
+      names: ['Укрепление костей', 'Пластик', 'Алюминий', 'Титан'], catalogIds: ['cf-aug-104', 'cf-aug-105', 'cf-aug-106'],
+      conflictsWith: ['Уплотнение костей'],
+      message: 'Укрепление костей несовместимо с Уплотнением костей',
+    },
   ];
 })();
