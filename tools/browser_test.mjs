@@ -209,9 +209,45 @@ async function testFlow() {
   const darkBack = await evaluate("({ theme: document.documentElement.dataset.theme, stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.theme, bg: getComputedStyle(document.body).backgroundColor, label: document.getElementById('themeToggle').getAttribute('aria-label') })");
   check('Кнопка в шапке возвращает тёмную тему', darkBack.theme === 'dark' && darkBack.stored === 'dark' && darkBack.bg === 'rgb(11, 16, 20)' && darkBack.label.includes('светлую'), JSON.stringify(darkBack));
 
+  // --- Game HUD: condition tracks and Edge stay visible and clickable ---
+  const hudInitial = await evaluate(`(() => {
+    const hud = document.getElementById('gameHud');
+    const read = track => hud?.querySelector('[data-hud-meter="' + track + '"] strong')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const mainEl = document.getElementById('mainContent');
+    const previousBehavior = mainEl.style.scrollBehavior;
+    mainEl.style.scrollBehavior = 'auto';
+    const previousScroll = mainEl.scrollTop;
+    mainEl.scrollTop = Math.min(500, mainEl.scrollHeight - mainEl.clientHeight);
+    const stickyTop = Math.round(hud?.getBoundingClientRect().top || 0);
+    const mainTop = Math.round(mainEl.getBoundingClientRect().top);
+    mainEl.scrollTop = previousScroll;
+    mainEl.style.scrollBehavior = previousBehavior;
+    return {
+      present: Boolean(hud), position: hud ? getComputedStyle(hud).position : '', stickyTop, mainTop,
+      caption: hud?.querySelector('.game-hud-caption')?.textContent.trim() || '',
+      meters: ['physical', 'stun', 'overflow', 'edge'].map(read), buttons: hud?.querySelectorAll('.hud-step').length || 0,
+      conditions: c.conditions, edgeUsed: c.edgeUsed, completed: c.creation.completed,
+    };
+  })()`);
+  check('В игровом режиме поверх всех экранов закреплён HUD с уроном, оглушением, переполнением и Гранью', hudInitial.present && hudInitial.completed === true && hudInitial.position === 'sticky' && Math.abs(hudInitial.stickyTop - hudInitial.mainTop) <= 1 && hudInitial.caption === 'Состояние' && hudInitial.buttons === 8 && hudInitial.meters[0].startsWith(`${hudInitial.conditions.physical} / `) && hudInitial.meters[1].startsWith(`${hudInitial.conditions.stun} / `) && hudInitial.meters[2].startsWith(`${hudInitial.conditions.overflow} / `) && hudInitial.meters[3].startsWith('3 / 3'), JSON.stringify(hudInitial));
+  await click('[data-action="hud-step"][data-hud-track="physical"][data-hud-delta="1"]');
+  const hudDamageAdded = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; return { physical: c.conditions.physical, hud: document.querySelector('[data-hud-meter="physical"] strong')?.textContent.replace(/\\s+/g, ' ').trim() || '', overview: [...document.querySelectorAll('.condition-block')].find(block => block.querySelector('.condition-name')?.textContent.trim() === 'Физический урон')?.querySelector('.condition-value')?.textContent.trim() || '' }; })()`);
+  check('Кнопка «+» в HUD сразу добавляет клетку урона и синхронизирует большой счётчик на обзоре', hudDamageAdded.physical === hudInitial.conditions.physical + 1 && hudDamageAdded.hud.startsWith(`${hudDamageAdded.physical} / `) && hudDamageAdded.overview.startsWith(`${hudDamageAdded.physical} /`), JSON.stringify({ before: hudInitial.conditions.physical, after: hudDamageAdded }));
+  await click('[data-action="hud-step"][data-hud-track="physical"][data-hud-delta="-1"]');
+  await click('[data-action="hud-step"][data-hud-track="edge"][data-hud-delta="-1"]');
+  const hudEdgeSpent = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; return { edgeUsed: c.edgeUsed, hud: document.querySelector('[data-hud-meter="edge"] strong')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  check('Кнопка «−» в HUD тратит Грань и показывает оставшиеся клетки', hudEdgeSpent.edgeUsed === hudInitial.edgeUsed + 1 && hudEdgeSpent.hud.startsWith(`${3 - hudEdgeSpent.edgeUsed} / 3`), JSON.stringify({ before: hudInitial.edgeUsed, after: hudEdgeSpent }));
+  await click('[data-action="hud-step"][data-hud-track="edge"][data-hud-delta="1"]');
+  const hudRestored = await evaluate("(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; return { physical: c.conditions.physical, edgeUsed: c.edgeUsed }; })()");
+  check('Кнопка «+» в HUD возвращает потраченную Грань, а состояние демо-листа восстановлено', hudRestored.physical === hudInitial.conditions.physical && hudRestored.edgeUsed === hudInitial.edgeUsed, JSON.stringify({ hudInitial: { physical: hudInitial.conditions.physical, edgeUsed: hudInitial.edgeUsed }, hudRestored }));
+
   // --- GM screen: official Shadowrun 5 reference tables as a separate tab ---
   await click('#mainNav [data-nav="gmscreen"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Ширма мастера'", 'GM screen view');
+  await sleep(100);
+  const activeNavVisibility = await evaluate(`(() => { const active = document.querySelector('#mainNav .nav-item.is-active'); const sidebar = document.getElementById('sidebar'); if (!active || !sidebar) return null; const ar = active.getBoundingClientRect(); const sr = sidebar.getBoundingClientRect(); return { label: active.textContent.replace(/\\s+/g, ' ').trim(), activeTop: Math.round(ar.top), activeBottom: Math.round(ar.bottom), sidebarTop: Math.round(sr.top), sidebarBottom: Math.round(sr.bottom), sidebarScrollTop: Math.round(sidebar.scrollTop) }; })()`);
+  check('После перехода к нижнему разделу активный пункт меню автоматически прокручивается в видимую область', activeNavVisibility && activeNavVisibility.label.startsWith('Ширма мастера') && activeNavVisibility.activeTop >= activeNavVisibility.sidebarTop - 1 && activeNavVisibility.activeBottom <= activeNavVisibility.sidebarBottom + 1, JSON.stringify(activeNavVisibility));
   const gmInitial = await evaluate(`(() => {
     const cards = [...document.querySelectorAll('#gmScreenResults .gm-card')];
     const tabs = [...document.querySelectorAll('.gm-category-tab')];
@@ -370,6 +406,10 @@ async function testFlow() {
   const reactionBonusRow = initialAutoBonuses.rows.find(row => row.target === 'attr:reaction');
   const dodgeBonusRow = initialAutoBonuses.rows.find(row => row.target === 'dodge');
   check('Обзор показывает источник автоматических бонусов: Реакция +1 от усилителей реакции и Уклонение +2 от Боевого чутья', initialAutoBonuses.rules >= 25 && initialAutoBonuses.panel && initialAutoBonuses.heading.startsWith('Бонусы и источники 2') && initialAutoBonuses.rows.length === 2 && !initialAutoBonuses.warning && reactionBonusRow?.kind === 'augment' && reactionBonusRow.value === '1' && reactionBonusRow.effect === 'Реакция +1' && reactionBonusRow.source === 'Усилители реакции' && reactionBonusRow.detail === 'Кибервэр · рейтинг 1' && dodgeBonusRow?.kind === 'power' && dodgeBonusRow.value === '2' && dodgeBonusRow.effect === 'Уклонение +2к6' && dodgeBonusRow.source === 'Боевое Чутьё' && dodgeBonusRow.detail === 'Сила адепта · уровень 2' && initialAutoBonuses.dodgeValue === '11' && initialAutoBonuses.dodgeNote.includes('Боевое Чутьё +2к6'), JSON.stringify(initialAutoBonuses));
+  const bonusDefault = await evaluate(`(() => { const panel = document.getElementById('overviewBonuses'); const body = panel?.querySelector('.panel-body'); return { open: panel?.open ?? null, rows: panel?.querySelectorAll('.bonus-row').length || 0, stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesOpen, touched: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesTouched, bodyVisible: Boolean(body?.checkVisibility ? body.checkVisibility() : body?.getClientRects().length) }; })()`);
+  check('Блок «Бонусы и источники» по умолчанию свёрнут и не отодвигает игровой пульт вниз', bonusDefault.open === false && bonusDefault.rows === 2 && bonusDefault.stored === false && bonusDefault.touched === false && bonusDefault.bodyVisible === false, JSON.stringify(bonusDefault));
+  await evaluate("document.querySelector('#overviewBonuses > summary')?.click()");
+  await sleep(120);
   await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('99-overview-bonuses.png');
@@ -989,18 +1029,100 @@ async function testFlow() {
     exported.character.name = 'Импорт Тест';
     const importPath = path.join(DOWNLOADS, 'import-test.json');
     fs.writeFileSync(importPath, JSON.stringify(exported, null, 2), 'utf8');
-    const documentNode = await send('DOM.getDocument', { depth: 0 });
-    const fileInput = await send('DOM.querySelector', { nodeId: documentNode.root.nodeId, selector: '#importFile' });
-    await send('DOM.setFileInputFiles', { nodeId: fileInput.nodeId, files: [importPath] });
-    await sleep(350);
-    let importedName = await text('.hero h1');
-    if (importedName !== 'Импорт Тест') {
-      await evaluate("document.getElementById('importFile').dispatchEvent(new Event('change', { bubbles: true }))");
+    const nameBeforeImport = await text('.hero h1');
+    const openImportPreview = async () => {
+      const documentNode = await send('DOM.getDocument', { depth: 0 });
+      const fileInput = await send('DOM.querySelector', { nodeId: documentNode.root.nodeId, selector: '#importFile' });
+      await send('DOM.setFileInputFiles', { nodeId: fileInput.nodeId, files: [importPath] });
       await sleep(350);
-      importedName = await text('.hero h1');
-    }
-    check('Импорт JSON заменяет лист', importedName === 'Импорт Тест', `получено имя «${importedName}»`);
+      if (!(await evaluate("!!document.getElementById('importPreviewTitle')"))) {
+        await evaluate("document.getElementById('importFile').dispatchEvent(new Event('change', { bubbles: true }))");
+        await sleep(350);
+      }
+      await waitFor("!!document.getElementById('importPreviewTitle')", 'import preview modal');
+    };
+    await openImportPreview();
+    const importPreview = await evaluate(`(() => ({
+      title: document.getElementById('importPreviewTitle')?.textContent.trim() || '',
+      name: document.querySelector('.import-preview-card h3')?.textContent.trim() || '',
+      current: document.querySelector('.import-preview-current')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      stats: [...document.querySelectorAll('.import-preview-stat')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()),
+      buttons: [...document.querySelectorAll('.import-preview-actions button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()),
+      currentUnchanged: document.querySelector('.hero h1')?.textContent.trim() === ${JSON.stringify(nameBeforeImport)},
+      optionHelp: document.querySelector('.import-preview-options')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+    }))()`);
+    check('Перед импортом показывается предпросмотр с именем, составом листа и вариантами замены/копии; текущий лист ещё не изменён', importPreview.title === 'Импорт листа' && importPreview.name === 'Импорт Тест' && importPreview.current.includes(nameBeforeImport) && importPreview.stats.length === 5 && importPreview.stats.some(text => text.includes('Навыки')) && importPreview.buttons.includes('Заменить лист') && importPreview.buttons.includes('Импортировать копией') && importPreview.optionHelp.includes('сохранить текущий лист') && importPreview.currentUnchanged, JSON.stringify(importPreview));
+    await click('[data-action="confirm-import-replace"]');
+    await waitFor("!document.getElementById('importPreviewTitle') && document.querySelector('.hero h1')?.textContent.trim() === 'Импорт Тест'", 'import applied after confirmation');
+    const importedName = await text('.hero h1');
+    const importToast = await evaluate("[...document.querySelectorAll('.toast')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | ')");
+    check('Импорт JSON заменяет лист только после подтверждения и оставляет кнопку отмены', importedName === 'Импорт Тест' && importToast.includes('Лист импортирован: Импорт Тест') && importToast.includes('Отменить'), JSON.stringify({ importedName, importToast }));
+    await click('.toast.has-action [data-action="undo-last"]');
+    await waitFor(`document.querySelector('.hero h1')?.textContent.trim() === ${JSON.stringify(nameBeforeImport)}`, 'import undo restored previous sheet');
+    const afterImportUndo = await evaluate(`({ name: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.name, nameInView: document.querySelector('.hero h1')?.textContent.trim() || '' })`);
+    check('Отмена импорта возвращает прежний лист целиком', afterImportUndo.name === nameBeforeImport && afterImportUndo.nameInView === nameBeforeImport, JSON.stringify(afterImportUndo));
+    await openImportPreview();
+    const latestJsonMtime = () => Math.max(0, ...fs.readdirSync(DOWNLOADS).filter(name => name.endsWith('.json')).map(name => fs.statSync(path.join(DOWNLOADS, name)).mtimeMs));
+    const downloadMtimeBeforeCopy = latestJsonMtime();
+    await click('[data-action="confirm-import-copy"]');
+    await waitFor("!document.getElementById('importPreviewTitle') && document.querySelector('.hero h1')?.textContent.trim() === 'Импорт Тест'", 'import as copy applied');
+    await sleep(350);
+    const importCopy = await evaluate(`({ toast: [...document.querySelectorAll('.toast')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | '), name: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.name })`);
+    const downloadMtimeAfterCopy = latestJsonMtime();
+    check('«Импортировать копией» сначала сохраняет текущий лист в JSON, затем открывает импортированный', importCopy.name === 'Импорт Тест' && importCopy.toast.includes('текущий сохранён в файл') && downloadMtimeAfterCopy > downloadMtimeBeforeCopy, JSON.stringify({ importCopy, downloadMtimeBeforeCopy, downloadMtimeAfterCopy }));
   }
+
+  // --- P0 data-safety: Undo for resets/deletions, new-sheet undo, persistent save error banner ---
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await click('[data-action="track"][data-track="physical"][data-index="5"]');
+  const physicalBeforeReset = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.conditions.physical");
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await click('[data-action="reset-damage"]');
+  const resetUndo = await evaluate(`(() => ({ physical: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.conditions.physical, undo: Boolean(document.querySelector('.toast.has-action [data-action="undo-last"]')) }))()`);
+  check('Сброс урона показывает кнопку «Отменить», а не оставляет пользователя без выхода', resetUndo.physical === 0 && physicalBeforeReset > 0 && resetUndo.undo, JSON.stringify({ physicalBeforeReset, resetUndo }));
+  await click('.toast.has-action [data-action="undo-last"]');
+  await sleep(100);
+  const physicalAfterUndo = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.conditions.physical");
+  check('Отмена сброса урона возвращает прежние клетки состояния', physicalAfterUndo === physicalBeforeReset, JSON.stringify({ physicalBeforeReset, physicalAfterUndo }));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await click('#mainNav [data-nav="notes"]');
+  await waitFor("!!document.querySelector('[data-action=\"remove-contact\"]')", 'notes for delete undo');
+  const contactCountBeforeDelete = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.contacts.length");
+  await click('[data-action="remove-contact"]');
+  await sleep(100);
+  const contactDelete = await evaluate(`(() => ({ count: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.contacts.length, undo: Boolean(document.querySelector('.toast.has-action [data-action="undo-last"]')) }))()`);
+  check('Удаление контакта показывает «Отменить» и уменьшает список', contactCountBeforeDelete > 0 && contactDelete.count === contactCountBeforeDelete - 1 && contactDelete.undo, JSON.stringify({ contactCountBeforeDelete, contactDelete }));
+  await click('.toast.has-action [data-action="undo-last"]');
+  await sleep(100);
+  const contactCountAfterDeleteUndo = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.contacts.length");
+  check('Отмена удаления контакта возвращает запись', contactCountAfterDeleteUndo === contactCountBeforeDelete, JSON.stringify({ contactCountBeforeDelete, contactCountAfterDeleteUndo }));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview before new-sheet undo');
+  await click('.sidebar-actions [data-action="new-character"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'new-sheet modal for undo');
+  await click('[data-action="new-blank"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'blank sheet for undo');
+  const newSheetUndo = await evaluate(`(() => ({ name: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.name, completed: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.creation.completed, undo: Boolean(document.querySelector('.toast.has-action [data-action="undo-last"]')) }))()`);
+  check('Новый лист создаётся в режиме создания и показывает «Отменить»', newSheetUndo.name === '' && newSheetUndo.completed === false && newSheetUndo.undo, JSON.stringify(newSheetUndo));
+  await click('.toast.has-action [data-action="undo-last"]');
+  await waitFor("document.querySelector('.hero h1')?.textContent.trim() === 'Импорт Тест'", 'new-sheet undo restored imported sheet');
+  const newSheetAfterUndo = await evaluate(`(() => ({ name: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.name, completed: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.creation.completed, heading: document.querySelector('.hero h1')?.textContent.trim() || '' }))()`);
+  check('Отмена нового листа возвращает прежний лист и его игровой режим', newSheetAfterUndo.name === 'Импорт Тест' && newSheetAfterUndo.completed === true && newSheetAfterUndo.heading === 'Импорт Тест', JSON.stringify(newSheetAfterUndo));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await evaluate("window.__origStorageSetItem = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('QuotaExceededError'); }; true");
+  await click('[data-action="track"][data-track="physical"][data-index="0"]');
+  const saveFailure = await evaluate(`(() => { const banner = document.getElementById('saveErrorBanner'); const pill = document.getElementById('savePill'); return { hidden: banner?.hidden ?? true, text: banner?.textContent.replace(/\\s+/g, ' ').trim() || '', button: banner?.querySelector('[data-action="export"]')?.textContent.trim() || '', pillError: Boolean(pill?.classList.contains('is-error')), pillText: document.getElementById('saveText')?.textContent.trim() || '' }; })()`);
+  check('При ошибке сохранения появляется постоянный баннер с кнопкой «Экспортировать сейчас», а индикатор сохранения сообщает об ошибке', saveFailure.hidden === false && saveFailure.text.includes('Изменения не сохраняются') && saveFailure.button === 'Экспортировать сейчас' && saveFailure.pillError && saveFailure.pillText === 'Не сохраняется', JSON.stringify(saveFailure));
+  await evaluate("Storage.prototype.setItem = window.__origStorageSetItem; delete window.__origStorageSetItem; true");
+  await click('[data-action="reset-damage"]');
+  await sleep(120);
+  const saveRecovered = await evaluate(`(() => { const banner = document.getElementById('saveErrorBanner'); return { hidden: banner?.hidden ?? true, pillError: Boolean(document.getElementById('savePill')?.classList.contains('is-error')), pillText: document.getElementById('saveText')?.textContent.trim() || '' }; })()`);
+  check('После успешного сохранения баннер ошибки исчезает', saveRecovered.hidden === true && saveRecovered.pillError === false && saveRecovered.pillText === 'Сохранено', JSON.stringify(saveRecovered));
+  for (let index = consoleMessages.length - 1; index >= 0; index -= 1) {
+    if (consoleMessages[index].text.includes('Не удалось сохранить лист')) consoleMessages.splice(index, 1);
+  }
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
 
   // --- Fresh demo for final screenshots ---
   await reloadToDemo();
@@ -1013,6 +1135,24 @@ async function testFlow() {
   await click('#mainNav [data-nav="skills"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills screenshot');
   await screenshot('03-skills.png');
+  const skillsRollButton = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll('#skillsBody tr.skill-row')];
+    const row = rows.find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Скрытность');
+    const button = row?.querySelector('.skill-roll-btn');
+    return {
+      rows: rows.length, buttons: document.querySelectorAll('#skillsBody .skill-roll-btn').length,
+      action: button?.dataset.action || '', kind: button?.dataset.rollKind || '', pool: button?.dataset.rollPool || '',
+      shownPool: row?.querySelector('.skill-pool strong')?.textContent.trim() || '', label: button?.dataset.rollLabel || '',
+      detail: button?.dataset.rollDetail || '', text: button?.textContent.replace(/\\s+/g, ' ').trim() || '', disabled: button?.disabled ?? null,
+    };
+  })()`);
+  check('В таблице навыков у каждой строки есть кнопка «Бросить», и она использует тот же пул, что показан в строке', skillsRollButton.rows > 0 && skillsRollButton.buttons === skillsRollButton.rows && skillsRollButton.action === 'roll-pool' && skillsRollButton.kind === 'skill' && skillsRollButton.pool === skillsRollButton.shownPool && skillsRollButton.text === 'Бросить' && skillsRollButton.disabled === false && skillsRollButton.label.includes('Скрытность') && skillsRollButton.detail.includes('Ловкость'), JSON.stringify(skillsRollButton));
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Скрытность'); row?.querySelector('.skill-roll-btn')?.click(); return Boolean(row); })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'skill roll from skills table');
+  const skillTableRoll = await readDiceContextModal();
+  check('Кнопка в строке навыка открывает контекстный бросок с пулом, подписью и формулой', skillTableRoll.contextKind === 'skill' && skillTableRoll.context.includes('Скрытность') && skillTableRoll.pool === skillsRollButton.pool && skillTableRoll.detail.includes('Ловкость') && skillTableRoll.badge === 'Навык', JSON.stringify(skillTableRoll));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'skill table roll modal closed');
 
   await click('#mainNav [data-nav="library"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Библиотека'", 'library screenshot');
@@ -1029,6 +1169,18 @@ async function testFlow() {
   await click('#mainNav [data-nav="gear"]');
   await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear screenshot');
   await screenshot('07-gear.png');
+  const weaponRollButton = await evaluate(`(() => {
+    const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.includes('Арес Лайт Фаер 75'));
+    const button = card?.querySelector('.weapon-pool-row .skill-roll-btn');
+    return { exists: Boolean(button), action: button?.dataset.action || '', kind: button?.dataset.rollKind || '', pool: button?.dataset.rollPool || '', label: button?.dataset.rollLabel || '', detail: button?.dataset.rollDetail || '', note: button?.dataset.rollNote || '', shownPool: card?.querySelector('.weapon-pool-row strong')?.textContent.replace('к6', '') || '', text: button?.textContent.replace(/\\s+/g, ' ').trim() || '', disabled: button?.disabled ?? null };
+  })()`);
+  check('В карточке оружия в «Снаряжении» есть кнопка «Бросить» с пулом навыка и формулы', weaponRollButton.exists && weaponRollButton.action === 'roll-pool' && weaponRollButton.kind === 'weapon' && weaponRollButton.pool === weaponRollButton.shownPool && weaponRollButton.label === 'Атака: Арес Лайт Фаер 75' && weaponRollButton.detail.includes('Пистолеты') && weaponRollButton.text === 'Бросить' && weaponRollButton.disabled === false, JSON.stringify(weaponRollButton));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.includes('Арес Лайт Фаер 75')); card?.querySelector('.weapon-pool-row .skill-roll-btn')?.click(); return Boolean(card); })()`);
+  await waitFor("!!document.getElementById('diceModalTitle')", 'weapon roll from gear card');
+  const weaponCardRollModal = await readDiceContextModal();
+  check('Кнопка в карточке оружия открывает контекстный бросок атаки с пулом и формулой', weaponCardRollModal.contextKind === 'weapon' && weaponCardRollModal.context === 'Атака: Арес Лайт Фаер 75' && weaponCardRollModal.badge === 'Оружие' && weaponCardRollModal.pool === weaponRollButton.pool && weaponCardRollModal.detail.includes('Пистолеты'), JSON.stringify(weaponCardRollModal));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'weapon roll modal closed');
 
   // --- Creation: priority matrix and live counters ---
   await click('#mainNav [data-nav="creation"]');
@@ -1101,10 +1253,11 @@ async function testFlow() {
       labels: [...document.querySelectorAll('.creation-method-option-body strong')].map(node => node.textContent.trim()),
       checked: checked?.value || '',
       lock: document.querySelector('.creation-method-lock')?.textContent.trim() || '',
+      exportButton: [...document.querySelectorAll('#modalRoot .modal-footer button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).find(text => text.includes('Экспортировать текущий')) || '',
       navItems: document.querySelectorAll('#mainNav .nav-item').length,
     };
   })()`);
-  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.navItems === 15, JSON.stringify(creationMethods));
+  check('Окно нового листа предлагает выбрать способ создания, не добавляя пункты в меню, и позволяет экспортировать текущий лист прямо из окна', creationMethods.count === 4 && creationMethods.values.includes('priority') && creationMethods.values.includes('sum10') && creationMethods.values.includes('pointbuy') && creationMethods.values.includes('life') && creationMethods.labels.includes('Всего Десять') && creationMethods.labels.includes('Покупка за Очки') && creationMethods.labels.includes('Модули Жизни') && creationMethods.checked === 'priority' && creationMethods.lock.includes('нельзя поменять') && creationMethods.exportButton === 'Экспортировать текущий' && creationMethods.navItems === 15, JSON.stringify(creationMethods));
   await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
   await screenshot('43-new-sheet-methods.png');
   await click('input[name="newCharacterMethod"][value="sum10"]');
@@ -1799,6 +1952,12 @@ async function testFlow() {
   check('У киберимплантов и других аугментаций есть описание', augmentDescriptions.cards > 0 && augmentDescriptions.details === augmentDescriptions.cards && augmentDescriptions.first.length > 30 && augmentDescriptions.allData, JSON.stringify({ cards: augmentDescriptions.cards, details: augmentDescriptions.details, allData: augmentDescriptions.allData }));
   await click('#mainContent .view-head [data-action="open-picker"]');
   await waitFor("!!document.getElementById('pickerSearch')", 'augment picker');
+  const pickerFirstPage = await evaluate(`(() => ({ rows: document.querySelectorAll('#pickerResults .picker-row').length, more: document.querySelector('#pickerResults [data-action="picker-more"]')?.textContent.trim() || '', summary: document.querySelector('#pickerResults .picker-more span')?.textContent.trim() || '' }))()`);
+  check('Пикер показывает первые 80 позиций и кнопку «Показать ещё» вместо молчаливого обрыва списка', pickerFirstPage.rows === 80 && pickerFirstPage.more === 'Показать ещё 80' && pickerFirstPage.summary.startsWith('Показано 80 из '), JSON.stringify(pickerFirstPage));
+  await click('#pickerResults [data-action="picker-more"]');
+  await sleep(100);
+  const pickerSecondPage = await evaluate(`(() => ({ rows: document.querySelectorAll('#pickerResults .picker-row').length, more: document.querySelector('#pickerResults [data-action="picker-more"]')?.textContent.trim() || '', summary: document.querySelector('#pickerResults .picker-more span')?.textContent.trim() || '' }))()`);
+  check('Кнопка «Показать ещё» догружает следующую порцию позиций пикера', pickerSecondPage.rows === 160 && pickerSecondPage.summary.startsWith('Показано 160 из ') && (pickerSecondPage.more === '' || pickerSecondPage.more.startsWith('Показать ещё')), JSON.stringify(pickerSecondPage));
   check('В пикере имплантов есть фильтры типа и подтипа', await evaluate("!!document.getElementById('pickerKind') && !!document.getElementById('pickerGroup')"));
   await setValue('#pickerKind', 'cyberware', 'change');
   await sleep(100);
@@ -2466,6 +2625,16 @@ async function testFlow() {
     return { count: ch.knowledge?.length, name: entry?.name, rating: entry?.rating, category: entry?.category, attr: entry?.attribute, spec: entry?.spec, pool: card?.querySelector('.knowledge-card-pool strong')?.textContent.trim() || '', budget: budgetBox?.querySelector('strong')?.textContent.trim() || '' };
   })()`);
   check('Вкладка «Знания» добавляет своё знание с категорией, атрибутом и пулом кубиков', knowledgeAdded.count === 1 && knowledgeAdded.name === 'История Третьей Мировой' && knowledgeAdded.rating === 4 && knowledgeAdded.category === 'Академическое' && knowledgeAdded.attr === 'logic' && knowledgeAdded.spec === 'Войны корпораций' && knowledgeAdded.pool === '7к6' && knowledgeAdded.budget === '4 / 14', JSON.stringify(knowledgeAdded));
+  const knowledgeNoteLayout = await evaluate(`(() => { const card = document.querySelector('.knowledge-card'); const fields = card?.querySelector('.knowledge-card-fields'); const note = card?.querySelector('[data-key="note"]'); const rating = card?.querySelector('[data-key="rating"]'); const spec = card?.querySelector('[data-key="spec"]'); if (!fields || !note || !rating || !spec) return null; const fr = fields.getBoundingClientRect(); const nr = note.getBoundingClientRect(); const rr = rating.getBoundingClientRect(); const sr = spec.getBoundingClientRect(); return { fieldsWidth: Math.round(fr.width), noteWidth: Math.round(nr.width), ratingWidth: Math.round(rr.width), noteTop: Math.round(nr.top), specTop: Math.round(sr.top) }; })()`);
+  check('Поле заметки знания вынесено в отдельную строку на всю ширину карточки и больше не зажато в колонке рейтинга', knowledgeNoteLayout && knowledgeNoteLayout.noteWidth > knowledgeNoteLayout.fieldsWidth - 8 && knowledgeNoteLayout.noteWidth > knowledgeNoteLayout.ratingWidth * 2 && knowledgeNoteLayout.noteTop > knowledgeNoteLayout.specTop, JSON.stringify(knowledgeNoteLayout));
+  const knowledgeRollButton = await evaluate(`(() => { const card = document.querySelector('.knowledge-card'); const button = card?.querySelector('.skill-roll-btn'); return { exists: Boolean(button), action: button?.dataset.action || '', kind: button?.dataset.rollKind || '', pool: button?.dataset.rollPool || '', label: button?.dataset.rollLabel || '', detail: button?.dataset.rollDetail || '', note: button?.dataset.rollNote || '', disabled: button?.disabled ?? null }; })()`);
+  check('В карточке знания есть кнопка «Бросить» с тем же пулом и формулой', knowledgeRollButton.exists && knowledgeRollButton.action === 'roll-pool' && knowledgeRollButton.kind === 'knowledge' && knowledgeRollButton.pool === '7' && knowledgeRollButton.label.includes('История Третьей Мировой') && knowledgeRollButton.detail.includes('Логика') && knowledgeRollButton.note.includes('Войны корпораций') && knowledgeRollButton.disabled === false, JSON.stringify(knowledgeRollButton));
+  await click('.knowledge-card .skill-roll-btn');
+  await waitFor("!!document.getElementById('diceModalTitle')", 'knowledge roll from card');
+  const knowledgeRollModal = await readDiceContextModal();
+  check('Кнопка в карточке знания открывает контекстный бросок с подписью «Знание» и формулой', knowledgeRollModal.contextKind === 'knowledge' && knowledgeRollModal.context.includes('История Третьей Мировой') && knowledgeRollModal.badge === 'Знание' && knowledgeRollModal.pool === '7' && knowledgeRollModal.detail.includes('Логика') && knowledgeRollModal.note.includes('Войны корпораций') && knowledgeRollModal.micro === 'Контекстный бросок', JSON.stringify(knowledgeRollModal));
+  await click('.dice-modal .modal-footer [data-action="close-modal"]');
+  await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'knowledge roll modal closed');
   await screenshot('32-knowledge.png');
 
   // --- Wireless toggle ---
@@ -2723,6 +2892,21 @@ async function testFlow() {
   await evaluate("document.getElementById('karmaAdvancementPanel')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('105-karma-advancement.png');
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character after reload with locked advancement');
+  const advancementReloaded = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const locked = (c.karmaLog || []).filter(entry => entry.locked);
+    const rows = [...document.querySelectorAll('#karmaLogList .karma-log-row')];
+    const lockedRows = rows.filter(row => [...row.querySelectorAll('.badge')].some(node => node.textContent.trim() === 'развитие'));
+    return {
+      lockedCount: locked.length, lockedNotes: locked.map(entry => entry.note),
+      lockedRows: lockedRows.length, removeButtons: document.querySelectorAll('#karmaLogList [data-action="remove-karma-log"]').length,
+      body: c.attributes.body, skillRating: c.skills.find(item => item.name === 'Скрытность')?.rating,
+      current: c.karmaBalance, spent: (c.karmaLog || []).filter(entry => entry.type === 'spent').reduce((sum, entry) => sum + entry.amount, 0),
+    };
+  })()`);
+  check('После перезагрузки защита записей развития сохраняется: обе записи помечены locked, корзин нет, баланс Кармы и рейтинги не изменились', advancementReloaded.lockedCount === 2 && advancementReloaded.lockedRows === 2 && advancementReloaded.lockedNotes.some(note => note.includes('Повышение атрибута')) && advancementReloaded.lockedNotes.some(note => note.includes('Повышение навыка')) && advancementReloaded.removeButtons === 0 && advancementReloaded.body === advancementAttr.body && advancementReloaded.skillRating === advancementSkillAfter.rating && advancementReloaded.current === advancementSkillAfter.current && advancementReloaded.spent === advancementSkillAfter.spent, JSON.stringify(advancementReloaded));
 
   // --- Magic path restrictions ---
   await reloadToDemo();
@@ -3281,6 +3465,8 @@ async function testFlow() {
   const bonusRow = (target, source) => fixtureBonuses.rows.find(row => row.target === target && row.source === source);
   check('Автобонусы покрывают атрибуты, броню, сопротивление урону, инициативные кубики, пределы, память, навыки и штраф от ран', fixtureBonuses.count === 16 && fixtureBonuses.agility === '7' && fixtureBonuses.strength === '4' && fixtureBonuses.reaction === '5' && fixtureBonuses.dodge === '11' && fixtureBonuses.soak === '22' && fixtureBonuses.initiative === '9 + 2к6' && fixtureBonuses.limits['Ментальный'] === '6' && fixtureBonuses.limits['Социальный'] === '9' && parseInt(fixtureBonuses.memory, 10) === 8 && fixtureBonuses.perception.pool === '11' && fixtureBonuses.assensing.pool === '10' && fixtureBonuses.stealth.pool === '15' && bonusRow('armor', 'Кожное покрытие')?.value === '3' && bonusRow('armor', 'Мистическая Броня')?.value === '2' && bonusRow('soak', 'Уплотнение костей')?.value === '2' && bonusRow('initiativeDice', 'Ускоренные рефлексы')?.value === '1' && bonusRow('mentalLimit', 'Мнемонический усилитель')?.value === '1' && bonusRow('memory', 'Мнемонический усилитель')?.value === '1' && bonusRow('socialLimit', 'Индивидуальные феромоны')?.value === '2' && bonusRow('socialLimit', 'Повышенный Потенциал')?.value === '1' && bonusRow('attr:strength', 'Усиленный Физический Атрибут')?.value === '1' && bonusRow('skillRating:Скрытность', 'Усиленная Эффективность')?.value === '2' && bonusRow('skill:Проницательность', 'Усиленная Проницательность')?.value === '2' && bonusRow('woundOffset', 'Сопротивление Боли')?.value === '1' && fixtureBonuses.soakNote.includes('Уплотнение костей +2к6') && fixtureBonuses.initiative.includes('2к6') && fixtureBonuses.foot.includes('Итоговый штраф от ран: 0') && fixtureBonuses.stealth.detail.includes('рейтинг 8') && fixtureBonuses.stealth.note.includes('Рейтинг усилен: Усиленная Эффективность +2.') && fixtureBonuses.memoryDetail.includes('Мнемонический усилитель +1к6'), JSON.stringify(fixtureBonuses));
   check('Выбор целей для сил адепта сохраняется и подставляет нужные цели бонусов', selectedAttrTarget === 'attr:strength' && selectedSkillTarget === 'skillRating:Скрытность' && selectedLimitTarget === 'socialLimit' && fixtureBonuses.stored.join(',') === ['attr:strength', 'socialLimit', 'skillRating:Скрытность'].sort().join(','), JSON.stringify({ selectedAttrTarget, selectedSkillTarget, selectedLimitTarget, stored: fixtureBonuses.stored }));
+  await evaluate("if (!document.getElementById('overviewBonuses')?.open) document.querySelector('#overviewBonuses > summary')?.click()");
+  await sleep(160);
   await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('100-overview-bonuses-full.png');
@@ -3446,6 +3632,46 @@ async function testFlow() {
   await sleep(180);
   const vehicleRemoved = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const v = c.vehicles.find(item => item.uid === 'veh-capacity-test'); const box = [...document.querySelectorAll('#mainContent .summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Стоимость'); return { addons: v?.addons?.length, total: Number.parseInt((box?.querySelector('strong')?.textContent || '').replace(/\\D/g, ''), 10) }; })()`);
   check('Модификацию транспорта можно снять, и её стоимость исчезает из бюджета', vehicleRemove && vehicleRemoved.addons === 0 && vehicleRemoved.total === vehicleBefore.total, JSON.stringify(vehicleRemoved));
+
+  // --- Creation finish: transfer starting resources, switch to game mode and undo ---
+  await reloadToDemo();
+  await click('.sidebar-actions [data-action="new-character"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'new-sheet modal for finish flow');
+  await click('[data-action="new-example"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'priority example for finish flow');
+  const finishBefore = await evaluate(`(() => {
+    const panel = document.getElementById('creationFinishPanel');
+    const boxes = [...document.querySelectorAll('#creationFinishPanel .summary-box')].map(box => ({ label: box.querySelector('.micro')?.textContent.trim() || '', value: box.querySelector('strong')?.textContent.replace(/\\s+/g, ' ').trim() || '' }));
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const button = panel?.querySelector('[data-action="finish-creation"]');
+    return { panel: Boolean(panel), heading: panel?.querySelector('h2')?.textContent.replace(/\\s+/g, ' ').trim() || '', boxes, buttonDisabled: button?.disabled ?? null, completed: c.creation.completed, karmaBase: c.karmaBase, nuyenBalance: c.nuyenBalance, playMode: document.body.classList.contains('is-play-mode'), blockers: panel?.querySelector('.creation-finish-blockers')?.textContent.trim() || '', hasHud: Boolean(document.getElementById('gameHud')) };
+  })()`);
+  const finishKarmaBox = finishBefore.boxes.find(box => box.label === 'Карма на старте игры');
+  const finishNuyenBox = finishBefore.boxes.find(box => box.label === 'Нюйены на старте');
+  const finishExpectedKarma = Number((finishKarmaBox?.value || '').replace(/[^0-9]/g, ''));
+  const finishExpectedNuyen = Number((finishNuyenBox?.value || '').replace(/[^0-9]/g, ''));
+  check('На вкладке «Создание» есть готовая к финишу панель «Завершить создание» со стартовыми Кармой и нюйенами; до финиша HUD скрыт', finishBefore.panel && finishBefore.heading.includes('Завершить создание') && finishBefore.buttonDisabled === false && finishBefore.completed === false && finishBefore.playMode === false && finishBefore.hasHud === false && finishBefore.blockers === '' && finishBefore.boxes.length === 3 && finishKarmaBox?.value.endsWith('Кармы') && finishNuyenBox?.value.includes('¥') && Number.isFinite(finishExpectedKarma) && Number.isFinite(finishExpectedNuyen), JSON.stringify(finishBefore));
+  await evaluate("document.querySelectorAll('.toast').forEach(node => node.remove())");
+  await click('[data-action="finish-creation"]');
+  await waitFor("!!document.getElementById('finishCreationTitle')", 'finish creation confirmation');
+  const finishModal = await evaluate(`(() => { const modal = document.getElementById('modalRoot'); return { title: modal?.querySelector('h2')?.textContent.trim() || '', text: modal?.textContent.replace(/\\s+/g, ' ').trim() || '', buttons: [...modal.querySelectorAll('.modal-footer button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()) }; })()`);
+  check('Перед завершением показывается подтверждение с итогом и предупреждением о замене стартовых значений', finishModal.title === 'Завершить создание?' && finishModal.text.includes('Старт игры') && finishModal.text.includes('Карма на старте') && finishModal.text.includes('Текущие значения Кармы и нюйенов будут заменены') && finishModal.buttons.includes('Завершить создание') && finishModal.buttons.includes('Отмена'), JSON.stringify(finishModal));
+  await click('[data-action="confirm-finish-creation"]');
+  await waitFor("!!document.querySelector('.hero h1') && document.body.classList.contains('is-play-mode')", 'finish creation applied');
+  const finishAfter = await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    return { name: st.character.name, completed: st.character.creation.completed, activeTab: st.ui.activeTab, karmaBase: st.character.karmaBase, karmaLog: st.character.karmaLog.length, nuyenBalance: st.character.nuyenBalance, playMode: document.body.classList.contains('is-play-mode'), hasHud: Boolean(document.getElementById('gameHud')), toast: [...document.querySelectorAll('.toast.has-action')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') };
+  })()`);
+  check('Завершение создания переносит расчётные Карму и нюйены, очищает журнал развития, включает HUD и показывает «Отменить»', finishAfter.completed === true && finishAfter.activeTab === 'overview' && finishAfter.karmaBase === finishExpectedKarma && finishAfter.nuyenBalance === finishExpectedNuyen && finishAfter.karmaLog === 0 && finishAfter.playMode && finishAfter.hasHud && finishAfter.toast.includes('Создание завершено') && finishAfter.toast.includes('Отменить'), JSON.stringify({ expected: { karma: finishExpectedKarma, nuyen: finishExpectedNuyen }, finishAfter }));
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Персонаж'", 'character in game mode after finish');
+  const playModeView = await evaluate(`(() => ({ counters: getComputedStyle(document.querySelector('.character-counters-panel')).display, advancement: getComputedStyle(document.getElementById('karmaAdvancementPanel')).display, hud: Boolean(document.getElementById('gameHud')), bodyPlay: document.body.classList.contains('is-play-mode') }))()`);
+  check('В игровом режиме строительные счётчики скрыты, а блок развития за Карму доступен', playModeView.counters === 'none' && playModeView.advancement !== 'none' && playModeView.hud && playModeView.bodyPlay, JSON.stringify(playModeView));
+  await click('.toast.has-action [data-action="undo-last"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'finish creation undone');
+  const finishUndone = await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); return { completed: st.character.creation.completed, activeTab: st.ui.activeTab, karmaBase: st.character.karmaBase, nuyenBalance: st.character.nuyenBalance, playMode: document.body.classList.contains('is-play-mode'), hasHud: Boolean(document.getElementById('gameHud')) }; })()`);
+  check('Отмена завершения возвращает режим создания, прежние значения Кармы/нюйенов и убирает HUD', finishUndone.completed === false && finishUndone.activeTab === 'creation' && finishUndone.karmaBase === finishBefore.karmaBase && finishUndone.nuyenBalance === finishBefore.nuyenBalance && finishUndone.playMode === false && finishUndone.hasHud === false, JSON.stringify({ before: finishBefore, afterUndo: finishUndone }));
+  await reloadToDemo();
 
   // --- GitHub Releases updater: startup/manual check, banner, checksum handoff, staged install and Android link ---
   const updateMockHash = 'a'.repeat(64);

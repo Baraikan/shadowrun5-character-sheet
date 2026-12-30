@@ -88,6 +88,10 @@
 
   <div id="modalRoot"></div>
   <div class="toast-root" id="toastRoot" aria-live="polite" aria-atomic="true"></div>
+  <div class="save-error-banner" id="saveErrorBanner" role="alert" hidden>
+    <span><strong>Изменения не сохраняются.</strong> Экспортируйте лист, чтобы не потерять данные.</span>
+    <button class="btn btn-sm" type="button" data-action="export">Экспортировать сейчас</button>
+  </div>
   <input id="importFile" type="file" accept="application/json,.json" hidden>
 <script src="data/catalog.js"></script>
   <script src="data/life-modules.js"></script>
