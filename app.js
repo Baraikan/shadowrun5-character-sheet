@@ -9,7 +9,7 @@
     return;
   }
 
-  const APP_VERSION = '1.32';
+  const APP_VERSION = '1.33';
   const UPDATE_REPO = 'Baraikan/shadowrun5-character-sheet';
   const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
   const updateRuntime = { status: 'idle', release: null, version: '', error: '', dismissedVersion: '' };
@@ -77,11 +77,22 @@
     metatype: 'Метатип', lifestyle: 'Уровень жизни', armormod: 'Модификация брони',
     cyberdeck: 'Кибердека', gearMisc: 'Уличное снаряжение',
   };
+  // Набор нужен уже при первом чтении сохранённого листа из localStorage
+  // (оно выполняется раньше остальных объявлений ниже), поэтому держим его
+  // рядом с базовыми константами.
+  const KNOWLEDGE_SKILL_NAMES = new Set([
+    'язык (конкретный)',
+    'занимательное знание',
+    'уличное знание',
+    'академическое знание',
+    'профессиональное знание',
+  ]);
   const GRADES = {
-    standard: { label: 'Стандарт', essence: 1, cost: 1 },
-    alpha: { label: 'Альфа', essence: 0.8, cost: 2 },
-    beta: { label: 'Бета', essence: 0.7, cost: 4 },
-    delta: { label: 'Дельта', essence: 0.5, cost: 10 },
+    standard: { label: 'Стандарт', essence: 1, cost: 1, avail: 0, creation: true },
+    alpha: { label: 'Альфа', essence: 0.8, cost: 1.2, avail: 2, creation: true },
+    beta: { label: 'Бета', essence: 0.7, cost: 1.5, avail: 4, creation: false },
+    delta: { label: 'Дельта', essence: 0.5, cost: 2.5, avail: 8, creation: false },
+    used: { label: 'Б/у', essence: 1.25, cost: 0.75, avail: -4, creation: true },
   };
   const PRIORITY_LEVELS = ['A', 'B', 'C', 'D', 'E'];
   const CORE_ATTRIBUTE_BUDGET = { A: 24, B: 20, C: 16, D: 14, E: 12 };
@@ -1702,6 +1713,46 @@
     return { base: Math.max(0, num(entry?.rating, 0)), bonus: 0 };
   }
 
+  function armorEntryIsStack(entry) {
+    if (entry?.stackBonus !== undefined) return Boolean(entry.stackBonus);
+    const parts = armorRatingParts(entry);
+    // Формат «12/+4» — это стек модификации (Custom Fit / совместимость),
+    // а не отдельный аксессуар. Его можно явно переключить в карточке.
+    return parts.base > 0 && parts.bonus > 0;
+  }
+
+  function armorStrengthMode(character = state.character) {
+    return character.armorStrengthMode === 'cap' ? 'cap' : 'raw';
+  }
+
+  // Суммирует надетую броню: наибольшая база, стековые бонусы отдельно,
+  // аксессуары отдельно. В режиме RAW аксессуары сверх Силы дают полный
+  // бонус и штраф −1 к Ловкости и Реакции за каждые 2 полных очка
+  // превышения (ОКП SR5, с. 179). В режиме «кап» сохраняется прежняя
+  // консервативная трактовка: бонус не больше Силы, штрафа нет.
+  function armorItemTotals(character = state.character, strength = attrTotal('strength', character)) {
+    let armorBase = 0;
+    let armorStack = 0;
+    let armorBonusRaw = 0;
+    for (const entry of (character.armor || [])) {
+      if (!entry.equipped) continue;
+      const parts = armorRatingParts(entry);
+      armorBase = Math.max(armorBase, parts.base);
+      if (armorEntryIsStack(entry)) armorStack += parts.bonus;
+      else armorBonusRaw += parts.bonus;
+    }
+    const mode = armorStrengthMode(character);
+    const strengthValue = Math.max(0, num(strength));
+    const excess = Math.max(0, armorBonusRaw - strengthValue);
+    const penalty = mode === 'raw' ? Math.floor(excess / 2) : 0;
+    const accessoryApplied = mode === 'raw' ? armorBonusRaw : Math.min(armorBonusRaw, strengthValue);
+    return {
+      armorBase, armorStack, armorBonusRaw, armorStrengthMode: mode, strength: strengthValue,
+      armorStrengthExcess: excess, armorStrengthPenalty: penalty, armorAccessoryApplied: accessoryApplied,
+      armorFromItems: armorBase + armorStack + accessoryApplied,
+    };
+  }
+
   function parsePerLevel(label, moneyMode = false) {
     if (!label) return null;
     const compact = String(label).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ');
@@ -2442,6 +2493,12 @@
     for (const key of ['skills', 'skillGroups', 'qualities', 'weapons', 'armor', 'augments', 'spells', 'powers', 'vehicles', 'contacts', 'inventory', 'lifestyleUpgrades', 'cyberdecks', 'knowledge']) {
       if (!Array.isArray(character[key])) character[key] = [];
     }
+    // lifestyleUpgrades хранится как массив id. Старые/внешние листы могут
+    // содержать объекты {id, ...} — принимаем оба формата и приводим к id.
+    character.lifestyleUpgrades = Array.from(new Set(character.lifestyleUpgrades
+      .map(item => (typeof item === 'string' ? item.trim()
+        : (item && typeof item === 'object' && !Array.isArray(item) ? String(item.id || item.uid || '').trim() : '')))
+      .filter(Boolean)));
     for (const quality of character.qualities) enrichQualityEntry(quality);
     for (const augment of character.augments) enrichAugmentEntry(augment);
     for (const weapon of character.weapons) {
@@ -2469,8 +2526,41 @@
     }
     for (const group of character.skillGroups) {
       if (!Array.isArray(group.skills)) group.skills = [];
+      if (!group.uid) group.uid = uid('skillgroup');
+      // Как и при добавлении группы из интерфейса, создаём недостающих
+      // участников с нулевым личным рейтингом и привязкой к группе.
+      for (const memberName of group.skills) {
+        const key = norm(memberName);
+        if (!key) continue;
+        if (character.skills.some(skill => norm(skill.name) === key)) continue;
+        const skillItem = (DATA.skills || []).find(skill => norm(skill.name) === key);
+        if (!skillItem) continue;
+        const member = makeEntry(skillItem, { rating: 0 });
+        if (!member) continue;
+        member.groupUid = group.uid;
+        character.skills.push(member);
+      }
     }
+    inferAugmentAutoTargets(character);
     return character;
+  }
+
+  // Мягкая миграция старых листов: у Регистратора рефлексов цель часто
+  // записана только в заметке («Настроен на Клинки»). Если явной цели нет,
+  // выбираем навык, название которого встречается в заметке; в карточке
+  // выбор остаётся доступным для ручной проверки и исправления.
+  function inferAugmentAutoTargets(character) {
+    for (const entry of (character.augments || [])) {
+      if (String(entry.target || '').trim()) continue;
+      const rule = autoBonusRuleForEntry('augment', entry);
+      if (!rule || rule.choice !== 'skillDice') continue;
+      const note = String(entry.note || '').replace(/[«»"']/g, '');
+      if (!note) continue;
+      const candidates = (DATA.skills || [])
+        .filter(skill => skill.name && !isKnowledgeSkill(skill) && note.includes(skill.name))
+        .sort((left, right) => right.name.length - left.name.length);
+      if (candidates.length) entry.target = `skill:${candidates[0].name}`;
+    }
   }
 
   function validateCharacterShape(raw) {
@@ -2487,6 +2577,16 @@
       if (raw[key] === undefined) continue;
       if (!Array.isArray(raw[key])) { errors.push(key); continue; }
       raw[key].forEach((item, index) => {
+        if (key === 'lifestyleUpgrades') {
+          if (typeof item === 'string') {
+            if (!item.trim()) errors.push(`${key}[${index}]`);
+            return;
+          }
+          if (!item || typeof item !== 'object' || Array.isArray(item) || !String(item.id || item.uid || '').trim()) {
+            errors.push(`${key}[${index}]`);
+          }
+          return;
+        }
         if (!item || typeof item !== 'object' || Array.isArray(item)) errors.push(`${key}[${index}]`);
       });
     }
@@ -3196,6 +3296,7 @@
     stunMonitor: { label: 'Клетки оглушающего урона', unit: '' },
     overflow: { label: 'Клетки переполнения', unit: '' },
     woundOffset: { label: 'Штраф от ран', unit: ' к порогу' },
+    smartlinkDice: { label: 'Смартлинк: кубики атаки', unit: 'к6' },
   };
   const MANUAL_ADJUSTMENT_EFFECTS = [
     ['initiative', 'Бонус к инициативе'],
@@ -3267,13 +3368,22 @@
   function autoBonusEffectsForEntry(source, entry) {
     const rule = autoBonusRuleForEntry(source, entry);
     if (!rule) return [];
+    if (rule.condition === 'wireless' && entry.wireless === false) return [];
+    if (rule.condition === 'scene' && entry.sceneActive !== true) return [];
     const rating = Math.max(1, int(entry.rating, 1));
     const chosenTarget = String(entry.target || '').trim();
     if (rule.choice && !chosenTarget) return [];
     const sourceName = rule.sourceLabel || autoBonusDisplayName(entry.name);
     const sourceDetail = source === 'power'
       ? `Сила адепта · уровень ${rating}`
-      : `${kindLabel(entry.kind)}${entry.rating !== null && entry.rating !== undefined ? ` · рейтинг ${rating}` : ''}`;
+      : source === 'quality'
+        ? `Качество${entry.rating !== null && entry.rating !== undefined && num(entry.rating) > 1 ? ` · уровень ${rating}` : ''}`
+        : source === 'armor'
+          ? `Броня${entry.group ? ` · ${entry.group}` : ''}`
+          : source === 'armormod'
+            ? `Модификация брони${entry.hostName ? ` · ${entry.hostName}` : ''}${num(entry.rating) > 1 ? ` · рейтинг ${rating}` : ''}`
+            : `${kindLabel(entry.kind)}${entry.rating !== null && entry.rating !== undefined ? ` · рейтинг ${rating}` : ''}`;
+    const sourceDetailText = rule.conditionLabel ? `${sourceDetail} · условие: ${rule.conditionLabel}` : sourceDetail;
     const effects = [];
     for (const effect of (rule.effects || [])) {
       const target = String(effect.target || '').replace('{target}', chosenTarget);
@@ -3287,8 +3397,9 @@
         valueText: autoBonusValueText({ value, unit: meta.unit }),
         source: 'auto', sourceKind: source,
         sourceKey: `${source}:${entry.uid || sourceName}`,
-        sourceName, sourceDetail, ruleId: rule.id,
+        sourceName, sourceDetail: sourceDetailText, ruleId: rule.id,
         entryUid: entry.uid || '', entryName: entry.name,
+        condition: rule.condition || '', conditionLabel: rule.conditionLabel || '',
       });
     }
     return effects;
@@ -3296,8 +3407,29 @@
 
   function autoBonusEffects(character = state.character) {
     const effects = [];
-    for (const entry of (character.augments || [])) effects.push(...autoBonusEffectsForEntry('augment', entry));
+    for (const entry of (character.augments || [])) {
+      effects.push(...autoBonusEffectsForEntry('augment', entry));
+      for (const addon of (entry.addons || [])) {
+        const item = AUGMENTS_BY_ID.get(addon.catalogId);
+        effects.push(...autoBonusEffectsForEntry('augment', {
+          ...addon,
+          kind: item?.kind || 'cyberware',
+          group: item?.group || '',
+          wireless: entry.wireless !== false,
+        }, { hostName: entry.name }));
+      }
+    }
     for (const entry of (character.powers || [])) effects.push(...autoBonusEffectsForEntry('power', entry));
+    for (const entry of (character.qualities || [])) effects.push(...autoBonusEffectsForEntry('quality', entry));
+    for (const entry of (character.armor || [])) {
+      if (!entry.equipped) continue;
+      effects.push(...autoBonusEffectsForEntry('armor', entry));
+      for (const mod of (entry.mods || [])) {
+        effects.push(...autoBonusEffectsForEntry('armormod', {
+          ...mod, kind: 'armormod', hostName: entry.name, wireless: entry.wireless !== false,
+        }));
+      }
+    }
     return effects;
   }
 
@@ -3362,10 +3494,11 @@
     if (choice === 'limit') {
       return [['physicalLimit', 'Физический'], ['mentalLimit', 'Ментальный'], ['socialLimit', 'Социальный']];
     }
-    if (choice === 'skill') {
+    if (choice === 'skill' || choice === 'skillDice') {
+      const prefix = choice === 'skillDice' ? 'skill:' : 'skillRating:';
       return state.character.skills
         .filter(skill => effectiveSkillRating(skill) > 0 && !skill.special)
-        .map(skill => [`skillRating:${skill.name}`, skill.name]);
+        .map(skill => [`${prefix}${skill.name}`, skill.name]);
     }
     return [];
   }
@@ -3373,23 +3506,64 @@
   function autoBonusChoiceLabel(choice) {
     if (choice === 'physicalAttr') return 'Атрибут';
     if (choice === 'limit') return 'Предел';
-    if (choice === 'skill') return 'Умение';
+    if (choice === 'skill' || choice === 'skillDice') return 'Умение';
     return 'Цель бонуса';
   }
 
-  function autoBonusChoiceControlHtml(entry) {
-    const rule = autoBonusRuleForEntry('power', entry);
+  function autoBonusChoiceControlHtml(entry, source = 'power', arr = 'powers') {
+    const rule = autoBonusRuleForEntry(source, entry);
     if (!rule?.choice) return '';
     const options = autoBonusChoiceOptions(rule.choice);
     const current = String(entry.target || '');
     const label = autoBonusChoiceLabel(rule.choice);
-    return `<label class="mini-field power-target-field"><span>${esc(label)}</span><select class="input" data-arr="powers" data-uid="${esc(entry.uid)}" data-key="target" aria-label="${esc(`${label} для силы ${entry.name}`)}" title="Выберите цель — бонус применится автоматически"><option value="">— выберите —</option>${options.map(([value, text]) => `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
+    return `<label class="mini-field power-target-field"><span>${esc(label)}</span><select class="input" data-arr="${esc(arr)}" data-uid="${esc(entry.uid)}" data-key="target" aria-label="${esc(`${label} для ${entry.name}`)}" title="Выберите цель — бонус применится автоматически"><option value="">— выберите —</option>${options.map(([value, text]) => `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></label>`;
   }
 
-  function autoBonusChipsHtml(source, entry) {
+  function autoBonusSourceArray(source) {
+    return { augment: 'augments', power: 'powers', quality: 'qualities', armor: 'armor', armormod: 'armor' }[source] || '';
+  }
+
+  function autoBonusChipsHtml(source, entry, arrOverride = '') {
+    const rule = autoBonusRuleForEntry(source, entry);
     const effects = autoBonusEffectsForEntry(source, entry);
-    if (!effects.length) return '';
-    return `<div class="auto-bonus-row" aria-label="Автоматически учтённые бонусы"><span class="auto-bonus-title">В расчётах</span>${effects.map(effect => `<span class="auto-bonus-chip" title="${esc(`${effect.sourceName}: ${autoBonusEffectText(effect)}`)}">${esc(effect.targetLabel)} <strong>${esc(effect.valueText)}</strong></span>`).join('')}</div>`;
+    const arr = arrOverride || autoBonusSourceArray(source);
+    const conditionHtml = rule?.condition === 'scene' && arr
+      ? `<label class="auto-bonus-condition"><input type="checkbox" data-arr="${esc(arr)}" data-uid="${esc(entry.uid || '')}" data-key="sceneActive"${entry.sceneActive === true ? ' checked' : ''}> <span>${esc(rule.conditionLabel || 'Активно в сцене')}</span></label>`
+      : '';
+    if (!effects.length && !conditionHtml) return '';
+    return `<div class="auto-bonus-row" aria-label="Автоматически учтённые бонусы">${effects.length ? `<span class="auto-bonus-title">В расчётах</span>${effects.map(effect => `<span class="auto-bonus-chip" title="${esc(`${effect.sourceName}: ${autoBonusEffectText(effect)}`)}">${esc(effect.targetLabel)} <strong>${esc(effect.valueText)}</strong></span>`).join('')}` : ''}${conditionHtml}</div>`;
+  }
+
+  function manualOnlyBonusNotes(character = state.character) {
+    const rules = Array.isArray(window.SR5_MANUAL_BONUS_NOTES) ? window.SR5_MANUAL_BONUS_NOTES : [];
+    const matches = (source, item) => rules.filter(rule => rule.source === source
+      && (rule.names || []).some(name => autoBonusNameKey(name) === autoBonusNameKey(item?.name)));
+    const notes = [];
+    const add = (rule, sourceName, sourceDetail, effectSuffix = '') => {
+      notes.push({
+        id: rule.id, sourceName, sourceDetail,
+        effect: `${rule.effect}${effectSuffix}`, where: rule.where || '',
+      });
+    };
+    for (const quality of (character.qualities || [])) {
+      for (const rule of matches('quality', quality)) add(rule, rule.name || quality.name, rule.sourceDetail || 'Качество');
+    }
+    for (const augment of (character.augments || [])) {
+      for (const rule of matches('augment', augment)) add(rule, rule.name || augment.name, rule.sourceDetail || 'Имплант');
+      for (const addon of (augment.addons || [])) {
+        for (const rule of matches('augment', addon)) add(rule, rule.name || addon.name, rule.sourceDetail || `Доп. к «${augment.name}»`);
+      }
+    }
+    for (const armor of (character.armor || [])) {
+      if (!armor.equipped) continue;
+      for (const mod of (armor.mods || [])) {
+        for (const rule of matches('armormod', mod)) {
+          const ratingSuffix = num(mod.rating) > 1 ? ` (рейтинг ${fmt(mod.rating)})` : '';
+          add(rule, mod.name, `Броня «${armor.name}»${ratingSuffix}`, ratingSuffix);
+        }
+      }
+    }
+    return notes;
   }
 
   function manualBonusTotal(target, character = state.character, effects = null) {
@@ -3398,7 +3572,12 @@
   }
 
   function attrTotal(key, character = state.character, effects = null) {
-    return num(character.attributes[key]) + num(character.attrBonus[key]) + autoBonusTotal(`attr:${key}`, character, effects);
+    const base = num(character.attributes[key]) + num(character.attrBonus[key]) + autoBonusTotal(`attr:${key}`, character, effects);
+    if (key === 'agility' || key === 'reaction') {
+      const penalty = armorItemTotals(character, attrTotal('strength', character, effects)).armorStrengthPenalty;
+      return Math.max(0, base - penalty);
+    }
+    return base;
   }
 
   function gradeOf(entry) {
@@ -3413,15 +3592,86 @@
     return roundTo(num(entry.unitCost) * gradeOf(entry).cost + augmentAddonTotalCost(entry), 2);
   }
 
-  function augmentAvailText(entry) {
+  function availabilityWithModifier(text, modifier) {
+    if (!modifier) return text;
+    const raw = String(text ?? '');
+    const match = raw.match(/^(\s*)(\d+(?:[.,]\d+)?)/);
+    if (!match) return raw;
+    const value = Math.max(0, num(match[2].replace(',', '.')) + modifier);
+    return `${match[1]}${fmtAuto(value)}${raw.slice(match[0].length)}`;
+  }
+
+  function availabilityNumber(text) {
+    const match = String(text ?? '').replace(/\u00a0/g, ' ').match(/(\d+(?:[.,]\d+)?)/);
+    return match ? num(match[1].replace(',', '.')) : null;
+  }
+
+  function augmentBaseAvailText(entry) {
+    let base = '—';
     if (num(entry.rating) > 0 && Array.isArray(entry.ratingTiers) && entry.ratingTiers.length) {
       const tier = entry.ratingTiers.find(candidate => num(candidate.rating) === num(entry.rating));
-      if (tier && tier.avail !== undefined && tier.avail !== null) return String(tier.avail);
+      if (tier && tier.avail !== undefined && tier.avail !== null) base = String(tier.avail);
     }
-    if (num(entry.rating) > 0 && num(entry.availPerLevel) > 0) {
-      return `${num(entry.rating) * num(entry.availPerLevel)}${entry.availSuffix || ''}`;
+    if (base === '—' && num(entry.rating) > 0 && num(entry.availPerLevel) > 0) {
+      base = `${num(entry.rating) * num(entry.availPerLevel)}${entry.availSuffix || ''}`;
     }
-    return entry.availBase || entry.avail || '—';
+    if (base === '—') base = entry.availBase || entry.avail || '—';
+    return base;
+  }
+
+  function augmentAvailText(entry) {
+    return availabilityWithModifier(augmentBaseAvailText(entry), num(gradeOf(entry).avail, 0));
+  }
+
+  // На создании доступны стандарт, Альфа и Б/у. Бета/Дельта требуют
+  // Restricted Gear или решения МИ; итоговая Доступность выше 12 — тоже.
+  // Флажок «Разрешение МИ» в карточке импланта снимает конкретное замечание.
+  function augmentGradeWarnings(character = state.character) {
+    if (getCreation(character).completed) return [];
+    const restrictedGear = (character.qualities || []).some(quality => (
+      /restricted\s*gear|ограниченн\w*\s+экипировк/i.test(String(quality.name || ''))
+    ));
+    const warnings = [];
+    for (const entry of (character.augments || [])) {
+      if (!entry || entry.gmApproved || restrictedGear) continue;
+      const grade = GRADES[entry.grade] || GRADES.standard;
+      if (entry.grade === 'beta' || entry.grade === 'delta') {
+        warnings.push(`«${entry.name}»: сорт «${grade.label}» недоступен при создании без Restricted Gear или решения МИ`);
+      }
+      const avail = availabilityNumber(augmentAvailText(entry));
+      if (avail !== null && avail > 12) {
+        warnings.push(`«${entry.name}»: Доступность ${fmtAuto(avail)} выше 12 — на создании нужно решение МИ или Restricted Gear`);
+      }
+    }
+    return warnings;
+  }
+
+  function augmentIncompatibilities(character = state.character) {
+    const rules = Array.isArray(window.SR5_AUGMENT_CONFLICTS) ? window.SR5_AUGMENT_CONFLICTS : [];
+    const entries = (character.augments || []).filter(Boolean);
+    const nameOf = entry => autoBonusNameKey(entry.name);
+    const matches = (rule, entry) => {
+      if (Array.isArray(rule.catalogIds) && rule.catalogIds.includes(entry.catalogId)) return true;
+      if (!(rule.names || []).some(name => autoBonusNameKey(name) === nameOf(entry))) return false;
+      if (rule.group && norm(rule.group) !== norm(entry.group || '')) return false;
+      return true;
+    };
+    const conflicts = [];
+    for (const rule of rules) {
+      const matched = entries.filter(entry => matches(rule, entry));
+      let conflict = false;
+      if (rule.maxTogether && matched.length > rule.maxTogether) conflict = true;
+      if (rule.conflictsWith) {
+        const partners = entries.filter(entry => (rule.conflictsWith || []).some(name => autoBonusNameKey(name) === nameOf(entry)));
+        if (matched.length && partners.length) conflict = true;
+      }
+      if (conflict) conflicts.push({ id: rule.id, label: rule.label, message: rule.message || `Несовместимые импланты: ${rule.label}` });
+    }
+    return conflicts;
+  }
+
+  function incompatibilityWarnings(character = state.character) {
+    return augmentIncompatibilities(character).map(conflict => `Несовместимые импланты: ${conflict.message}`);
   }
 
   function augmentCapacityText(entry) {
@@ -3456,6 +3706,17 @@
     return WEAPON_SKILL_MAP[entry.group] || 'Экзотическое Стрелковое Оружие (конкретное)';
   }
 
+  function weaponHasSmartgun(entry) {
+    if (/смартган/i.test(String(entry?.name || ''))) return true;
+    return (entry?.mods || []).some(mod => /смартган/i.test(String(mod.name || '')));
+  }
+
+  function weaponAccuracyBase(entry) {
+    const stat = (entry?.stats || []).find(item => item.label === 'Точность');
+    const match = String(stat?.value || '').replace(',', '.').match(/\d+(?:\.\d+)?/);
+    return match ? num(match[0]) : null;
+  }
+
   function weaponDicePool(entry, character = state.character) {
     const skillName = weaponSkillFor(entry);
     const skill = (character.skills || []).find(candidate => norm(candidate.name) === norm(skillName));
@@ -3472,14 +3733,17 @@
       : attrTotal(catalogSkill?.attribute || 'agility', character);
     const rule = untrainedSkillRule(baseRating, catalogSkill);
     const wound = getDerived(character).woundPenalty;
-    const pool = rule.blocked ? 0 : Math.max(0, attr + rating - rule.penalty - wound + diceBonus);
+    const smartgun = weaponHasSmartgun(entry);
+    const smartlinkDice = smartgun ? autoBonusTotal('smartlinkDice', character, autoEffects) : 0;
+    const pool = rule.blocked ? 0 : Math.max(0, attr + rating - rule.penalty - wound + diceBonus + smartlinkDice);
     const spec = String(skill?.spec || '').trim();
     const autoNoteParts = [];
     if (ratingBonus) autoNoteParts.push(`Рейтинг усилен: ${autoSkillEffectsNote(ratingEffects)}.`);
     if (diceBonus) autoNoteParts.push(`Бонус к пулу: ${autoSkillEffectsNote(diceEffects)}.`);
+    if (smartlinkDice) autoNoteParts.push(`Смартлинк: +${fmt(smartlinkDice)} кубика и +2 Точности (беспроводной бонус смартгана).`);
     return {
       skillName, skill, rating, baseRating, attr, wound, pool,
-      autoDiceBonus: diceBonus, autoRatingBonus: ratingBonus, autoNote: autoNoteParts.join(' '),
+      autoDiceBonus: diceBonus + smartlinkDice, smartlinkDice, smartgun, autoRatingBonus: ratingBonus, autoNote: autoNoteParts.join(' '),
       hasSpec: Boolean(spec) && rating > 0, spec, attrLabel: skill ? attrLabelForSkill(skill) : (ATTR_LABELS[catalogSkill?.attribute || 'agility'] || 'Ловкость'),
       ...rule,
     };
@@ -3576,17 +3840,10 @@
     const effectiveResonance = Math.max(0, num(character.resonance) - essencePenalty);
     const metatypeKey = meta.ancestor || String(meta.id || '').replace(/^meta-/, '');
     // ОКП SR5, «Броня и обуза»: из нескольких комплектов работает только
-    // наибольший базовый рейтинг, а бонусы аксессуаров (+N) суммируются,
-    // но не могут превысить Силу персонажа.
-    let armorBase = 0;
-    let armorBonusRaw = 0;
-    for (const entry of character.armor) {
-      if (!entry.equipped) continue;
-      const parts = armorRatingParts(entry);
-      armorBase = Math.max(armorBase, parts.base);
-      armorBonusRaw += parts.bonus;
-    }
-    const armorFromItems = armorBase + Math.min(armorBonusRaw, Math.max(0, attrs.strength));
+    // наибольший базовый рейтинг. Стековые бонусы (формат «12/+4») и
+    // аксессуары (+N) учитываются раздельно — см. armorItemTotals.
+    const armorLoad = armorItemTotals(character, attrs.strength);
+    const armorFromItems = armorLoad.armorFromItems;
     const autoArmor = autoBonus('armor');
     const armor = armorFromItems + num(adjustments.armor) + autoArmor;
     const autoInitiativeDice = autoBonus('initiativeDice');
@@ -3596,7 +3853,11 @@
     const overflowMax = Math.max(1, attrs.body + int(adjustments.overflow, 0) + autoBonus('overflow'));
     const physicalLimit = Math.max(0, Math.ceil((attrs.strength * 2 + attrs.body + attrs.reaction) / 3) + int(adjustments.physicalLimit, 0) + autoBonus('physicalLimit'));
     const mentalLimit = Math.max(0, Math.ceil((attrs.logic * 2 + attrs.intuition + attrs.willpower) / 3) + int(adjustments.mentalLimit, 0) + autoBonus('mentalLimit'));
-    const socialLimit = Math.max(0, Math.ceil((attrs.charisma * 2 + attrs.willpower + Math.max(0, essence)) / 3) + int(adjustments.socialLimit, 0) + autoBonus('socialLimit'));
+    // ОКП SR5, с. 103/108: остаток Сущности при расчёте социального предела
+    // округляется вниз до целого. Дробная Сущность (например, 0,1) не даёт
+    // лишнего очка предела.
+    const essenceFloor = Math.floor(Math.max(0, essence) + 1e-9);
+    const socialLimit = Math.max(0, Math.ceil((attrs.charisma * 2 + attrs.willpower + essenceFloor) / 3) + int(adjustments.socialLimit, 0) + autoBonus('socialLimit'));
     const physical = Math.max(0, Math.min(int(character.conditions.physical), physicalMax));
     const stun = Math.max(0, Math.min(int(character.conditions.stun), stunMax));
     const overflow = Math.max(0, int(character.conditions.overflow));
@@ -3640,8 +3901,11 @@
       woundOffset,
     };
     return {
-      attrs, adjustments, usedEssence: roundTo(usedEssence, 2), essence, essencePenalty,
+      attrs, adjustments, usedEssence: roundTo(usedEssence, 2), essence, essenceFloor, essencePenalty,
       effectiveMagic, effectiveResonance, armor, armorFromItems,
+      armorBase: armorLoad.armorBase, armorStack: armorLoad.armorStack, armorBonusRaw: armorLoad.armorBonusRaw,
+      armorStrengthMode: armorLoad.armorStrengthMode, armorStrengthExcess: armorLoad.armorStrengthExcess,
+      armorStrengthPenalty: armorLoad.armorStrengthPenalty,
       initiative, initiativeDice, dodge, soak, composure, memory,
       lift, overheadLift, carry, walk, run, sprintPerSuccess,
       physicalMax, stunMax, overflowMax,
@@ -3882,16 +4146,48 @@
     return { magic: Math.max(natural, num(budget?.magic, 0)), resonance: 0 };
   }
 
-  const KNOWLEDGE_SKILL_NAMES = new Set([
-    'язык (конкретный)',
-    'занимательное знание',
-    'уличное знание',
-    'академическое знание',
-    'профессиональное знание',
-  ]);
-
   function isKnowledgeSkill(skill) {
     return KNOWLEDGE_SKILL_NAMES.has(norm(skill?.name));
+  }
+
+  // Природные значения: база листа плюс ручные поправки. Автобонусы
+  // имплантов и сил сюда не входят — от них по правилам не зависят
+  // бесплатные очки знаний и контактов.
+  function naturalAttrs(character = state.character) {
+    return Object.fromEntries(ATTRS.map(key => [
+      key, num(character.attributes?.[key], 0) + num(character.attrBonus?.[key], 0),
+    ]));
+  }
+
+  function isNativeLanguageEntry(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    if (entry.nativeLanguage === true || entry.native === true) return true;
+    return norm(entry.spec || '').startsWith('родной');
+  }
+
+  function knowledgeSpentOf(character = state.character, { excludeLife = false } = {}) {
+    const fromSkills = (character.skills || []).reduce((sum, skill) => (
+      sum + (isKnowledgeSkill(skill) && !isNativeLanguageEntry(skill) ? num(skill.rating) : 0)
+    ), 0);
+    const fromKnowledge = (character.knowledge || []).reduce((sum, entry) => {
+      if (excludeLife && entry.lifeSource) return sum;
+      return sum + (isNativeLanguageEntry(entry) ? 0 : num(entry.rating));
+    }, 0);
+    return fromSkills + fromKnowledge;
+  }
+
+  function knowledgeBudgetOf(character = state.character) {
+    const natural = naturalAttrs(character);
+    return Math.max(0, (natural.logic + natural.intuition) * 2);
+  }
+
+  function contactSummaryOf(character = state.character) {
+    const contactTotal = (character.contacts || []).reduce((sum, contact) => (
+      sum + num(contact.connection, 1) + num(contact.loyalty, 1)
+    ), 0);
+    const natural = naturalAttrs(character);
+    const contactFree = Math.max(0, natural.charisma) * 3;
+    return { contactTotal, contactFree, contactKarma: Math.max(0, contactTotal - contactFree) };
   }
 
   function computeCreationPlan(character = state.character) {
@@ -3910,10 +4206,21 @@
       attributeSpent += Math.max(0, num(character.attributes[attr]) - meta.attrs[attr].min);
     }
     const skillBudget = priorities.skills ? CORE_SKILL_BUDGET[priorities.skills] : null;
-    const skillSpent = character.skills.reduce((sum, skill) => sum + (isKnowledgeSkill(skill) ? 0 : num(skill.rating)), 0);
-    const knowledgeBudget = Math.max(0, (derived.attrs.logic + derived.attrs.intuition) * 2);
-    const knowledgeSpent = character.skills.reduce((sum, skill) => sum + (isKnowledgeSkill(skill) ? num(skill.rating) : 0), 0)
-      + (character.knowledge || []).reduce((sum, entry) => sum + num(entry.rating), 0);
+    const skillRatingSpent = character.skills.reduce((sum, skill) => sum + (isKnowledgeSkill(skill) ? 0 : num(skill.rating)), 0);
+    // В priority/Sum-to-Ten специализация стоит 1 очко умений. Если игрок
+    // выбрал оплату Кармой (флажок в строке навыка), она стоит 7 Кармы и
+    // не расходует очко умений. В «Покупке за Очки» специализации всегда
+    // оплачиваются Кармой — там этот флажок не применяется.
+    const specializationEntries = character.skills.filter(skill => (
+      !isKnowledgeSkill(skill) && String(skill.spec || '').trim() && !isNativeLanguageEntry(skill)
+    ));
+    const specKarmaCount = specializationEntries.filter(skill => skill.specKarma === true).length;
+    const specPointCount = specializationEntries.length - specKarmaCount;
+    const specKarmaCost = specKarmaCount * 7;
+    const skillSpent = skillRatingSpent + specPointCount;
+    const knowledgeBudget = knowledgeBudgetOf(character);
+    const knowledgeSpent = knowledgeSpentOf(character);
+    const contacts = contactSummaryOf(character);
     const groupSpent = (character.skillGroups || []).reduce((sum, group) => sum + num(group.rating), 0);
     const magicBudget = magicBudgetFor(creation.type, priorities.magic);
     const magicBase = creationMagicBase(character);
@@ -3930,7 +4237,8 @@
     const positiveCost = derived.positiveKarma;
     const metatypeKarmaCost = num(metaInfo?.karma, 0);
     const karmaStart = 25;
-    const karmaBalance = karmaStart + negativeUsable - positiveCost - metatypeKarmaCost - conversion;
+    const karmaBalance = karmaStart + negativeUsable - positiveCost - metatypeKarmaCost - conversion
+      - specKarmaCost - contacts.contactKarma;
     const metaPriority = priorities.metatype;
     const assigned = Object.values(priorities).filter(value => PRIORITY_LEVELS.includes(value));
     const values = Object.values(priorities).filter(Boolean);
@@ -3992,6 +4300,12 @@
     if (knowledgeSpent > knowledgeBudget) {
       warnings.push(`Очки знаний и языков превышены на ${knowledgeSpent - knowledgeBudget}`);
     }
+    for (const contact of (character.contacts || [])) {
+      const oneContact = num(contact.connection, 1) + num(contact.loyalty, 1);
+      if (oneContact > 7) warnings.push(`Контакт «${contact.name || 'без имени'}» стоит ${oneContact} Кармы — максимум 7 за контакт`);
+    }
+    warnings.push(...augmentGradeWarnings(character));
+    warnings.push(...incompatibilityWarnings(character));
     if (resourceBudget !== null && resourceSpent > resourceBudget) {
       warnings.push(`Стоимость снаряжения превышает стартовые ресурсы на ${fmtMoney(resourceSpent - resourceBudget)}`);
     }
@@ -4011,7 +4325,9 @@
       && (sum10 ? prioritySpent === 10 : duplicates.length === 0);
     return {
       meta, creation, priorities, derived, metaInfo, metaPriority, method, sum10, prioritySpent, priorityBudget,
-      attributeBudget, attributeSpent, skillBudget, skillSpent, groupSpent, knowledgeBudget, knowledgeSpent,
+      attributeBudget, attributeSpent, skillBudget, skillSpent, skillRatingSpent, specPointCount, specKarmaCount,
+      specKarmaCost, specCount: specPointCount + specKarmaCount, groupSpent, knowledgeBudget, knowledgeSpent,
+      contactTotal: contacts.contactTotal, contactFree: contacts.contactFree, contactKarma: contacts.contactKarma,
       magicBudget, magicBase, edgeSpent, magicSpent, resonanceSpent, sapBudget, sapSpent,
       conversion, resourceBudget, resourceSpent, negativeRaw, negativeUsable, positiveCost,
       metatypeKarmaCost, karmaStart, karmaBalance, warnings, complete,
@@ -4060,8 +4376,10 @@
       if (personal > groupRating) activeSkillCost += karmaLadderCost(groupRating, personal, 2);
     }
     const groupCost = (ch.skillGroups || []).reduce((sum, group) => sum + karmaLadderCost(0, group.rating, 5), 0);
-    const specializationCount = ch.skills.filter(skill => String(skill.spec || '').trim()).length
-      + (ch.knowledge || []).filter(entry => String(entry.spec || '').trim()).length;
+    const specializationCount = ch.skills.filter(skill => (
+      String(skill.spec || '').trim() && !isNativeLanguageEntry(skill)
+    )).length
+      + (ch.knowledge || []).filter(entry => String(entry.spec || '').trim() && !isNativeLanguageEntry(entry)).length;
     const specializationCost = specializationCount * 7;
 
     const positiveCost = d.positiveKarma;
@@ -4073,12 +4391,12 @@
     const powerCost = type === 'mystic' ? roundTo(powerPoints * 5, 2) : 0;
     const nuyenSpent = d.nuyenSpent;
     const gearKarma = Math.min(POINT_BUY_MAX_NUYEN_KARMA, Math.ceil(nuyenSpent / POINT_BUY_NUYEN_PER_KARMA));
-    const contactTotal = (ch.contacts || []).reduce((sum, contact) => sum + num(contact.connection, 1) + num(contact.loyalty, 1), 0);
-    const contactFree = Math.max(0, num(d.attrs.charisma)) * 3;
-    const contactKarma = Math.max(0, contactTotal - contactFree);
-    const knowledgeBudget = Math.max(0, (d.attrs.logic + d.attrs.intuition) * 2);
-    const knowledgeSpent = ch.skills.reduce((sum, skill) => sum + (isKnowledgeSkill(skill) ? num(skill.rating) : 0), 0)
-      + (ch.knowledge || []).reduce((sum, entry) => sum + num(entry.rating), 0);
+    const contacts = contactSummaryOf(ch);
+    const contactTotal = contacts.contactTotal;
+    const contactFree = contacts.contactFree;
+    const contactKarma = contacts.contactKarma;
+    const knowledgeBudget = knowledgeBudgetOf(ch);
+    const knowledgeSpent = knowledgeSpentOf(ch);
 
     const lines = [
       { key: 'metatype', label: 'Метатип', detail: meta.name, cost: metatypeCost, action: 'creation', actionLabel: 'К метатипу', jump: 'metatype' },
@@ -4098,6 +4416,8 @@
     const total = lines.reduce((sum, line) => sum + line.cost, 0);
     const remaining = POINT_BUY_TOTAL - total;
     const warnings = [];
+    warnings.push(...augmentGradeWarnings(ch));
+    warnings.push(...incompatibilityWarnings(ch));
     if (!hasMetaCost) warnings.push(`Для метатипа «${meta.name}» не задана цена Покупки за Очки`);
     if (negativeRaw > 25) warnings.push('Недостатки дают больше 25 Кармы — по базовым правилам учитывается максимум 25');
     if (positiveCost > 25) warnings.push('Достоинства стоят больше 25 Кармы — на создание обычно можно потратить не более 25');
@@ -4396,7 +4716,7 @@
     const currentSpecCount = (character.skills || []).filter(skill => !isKnowledgeSkill(skill) && String(skill.spec || '').trim()).length
       + (character.knowledge || []).filter(entry => {
         const spec = String(entry.spec || '').trim();
-        return spec && norm(spec) !== 'родной язык';
+        return spec && !isNativeLanguageEntry(entry) && norm(spec) !== 'родной язык';
       }).length;
     const specializationCount = Math.max(0, currentSpecCount - baseSpecCount);
     const specializationCost = specializationCount * 7;
@@ -4427,9 +4747,10 @@
     const powerCost = type === 'mystic' ? roundTo(powerPoints * 5, 2) : 0;
     const nuyenSpent = derived.nuyenSpent;
     const gearKarma = Math.min(LIFE_MAX_NUYEN_KARMA, Math.ceil(nuyenSpent / LIFE_NUYEN_PER_KARMA));
-    const contactTotal = (character.contacts || []).reduce((sum, contact) => sum + num(contact.connection, 1) + num(contact.loyalty, 1), 0);
-    const contactFree = Math.max(0, num(derived.attrs.charisma)) * 3;
-    const contactKarma = Math.max(0, contactTotal - contactFree);
+    const contacts = contactSummaryOf(character);
+    const contactTotal = contacts.contactTotal;
+    const contactFree = contacts.contactFree;
+    const contactKarma = contacts.contactKarma;
 
     const lines = [
       { key: 'attributes', label: 'Атрибуты', detail: 'Повышения сверх модульной базы', cost: attrCost, action: 'character', actionLabel: 'К атрибутам', jump: 'attributes' },
@@ -4469,6 +4790,8 @@
     const spent = moduleSpent + remainder.total;
     const remaining = LIFE_BUDGET - spent;
     const warnings = [];
+    warnings.push(...augmentGradeWarnings(character));
+    warnings.push(...incompatibilityWarnings(character));
     for (const stage of LIFE_DATA.stages || []) {
       if (stage.required && lifeStageSelectedIds(life, stage).length === 0) warnings.push(`Шаг «${stage.label}»: выберите модуль`);
     }
@@ -4533,9 +4856,8 @@
       if (stage.age && lifeStageSelectedIds(life, stage).length) age = Math.max(age, num(stage.age, 0));
     }
     for (const option of selectedOptions) age += num(option.years, 0);
-    const knowledgeBudget = Math.max(0, (d.attrs.logic + d.attrs.intuition) * 2);
-    const knowledgeSpent = character.skills.reduce((sum, skill) => sum + (isKnowledgeSkill(skill) ? num(skill.rating) : 0), 0)
-      + (character.knowledge || []).filter(entry => !entry.lifeSource).reduce((sum, entry) => sum + num(entry.rating), 0);
+    const knowledgeBudget = knowledgeBudgetOf(character);
+    const knowledgeSpent = knowledgeSpentOf(character, { excludeLife: true });
     const complete = (LIFE_DATA.stages || []).filter(stage => stage.required).every(stage => lifeStageSelectedIds(life, stage).length > 0)
       && choiceIssues.length === 0 && prerequisiteWarnings.length === 0 && remaining >= 0;
     return {
@@ -4953,9 +5275,12 @@
   function overviewBonusesHtml(d = getDerived()) {
     const auto = Array.isArray(d.autoBonuses) ? d.autoBonuses : [];
     const manual = Array.isArray(d.manualBonuses) ? d.manualBonuses : [];
-    if (!auto.length && !manual.length) return '';
+    const manualOnly = manualOnlyBonusNotes();
+    if (!auto.length && !manual.length && !manualOnly.length) return '';
     const groupDefs = [
       { key: 'augment', title: 'Импланты и аугментации', note: 'Рейтинг и формула импланта', items: auto.filter(effect => effect.sourceKind === 'augment') },
+      { key: 'quality', title: 'Качества', note: 'Автоматические эффекты качеств', items: auto.filter(effect => effect.sourceKind === 'quality') },
+      { key: 'armor', title: 'Броня и броня-моды', note: 'Беспроводные бонусы и модификации', items: auto.filter(effect => effect.sourceKind === 'armor' || effect.sourceKind === 'armormod') },
       { key: 'power', title: 'Силы адепта', note: 'Пассивные бонусы по уровню силы', items: auto.filter(effect => effect.sourceKind === 'power') },
       { key: 'manual', title: 'Ручные поправки', note: 'Не дублируйте здесь автоматические бонусы', items: manual },
     ].filter(group => group.items.length);
@@ -4969,14 +5294,21 @@
         <div class="bonus-source"><span class="bonus-source-name">${esc(effect.sourceName)}</span><small>${esc(effect.sourceDetail)}</small></div>
       </div>`).join('')}</div>
     </div>`).join('');
+    const manualOnlyHtml = manualOnly.length ? `<div class="bonus-group bonus-group-manual-only" id="overviewManualOnly">
+      <div class="bonus-group-head"><h3>Бонусы, не учтённые автоматически <span class="badge">${manualOnly.length}</span></h3><small>Источник → эффект → куда применяется</small></div>
+      <div class="bonus-list">${manualOnly.map(note => `<div class="bonus-row is-manual-only" data-manual-effect="${esc(note.id)}">
+        <div class="bonus-effect"><strong>${esc(note.effect)}</strong><span>${esc(note.where)}</span></div>
+        <div class="bonus-source"><span class="bonus-source-name">${esc(note.sourceName)}</span><small>${esc(note.sourceDetail)}</small></div>
+      </div>`).join('')}</div>
+    </div>` : '';
     return `<details class="panel mt-16 overview-bonuses-panel" id="overviewBonuses"${state.ui.overviewBonusesOpen === false ? '' : ' open'}>
       <summary class="panel-head bonus-summary">
-        <div><h2>Бонусы и источники <span class="badge">${auto.length + manual.length}</span></h2><p>Автоматически применённые бонусы имплантов и сил адепта: видно, что именно и откуда даёт. Значения уже включены в атрибуты, защиту, пределы и пулы. Ручные поправки показаны отдельно и складываются с автоматическими.</p></div>
+        <div><h2>Бонусы и источники <span class="badge">${auto.length + manual.length + manualOnly.length}</span></h2><p>Автоматически применённые бонусы имплантов, качеств, брони и сил адепта: видно, что именно и откуда даёт. Значения уже включены в атрибуты, защиту, пределы и пулы. Ручные поправки показаны отдельно и складываются с автоматическими. Внизу — эффекты, которые приложение не считает само и которые нужно применять вручную.</p></div>
         <span class="bonus-toggle" aria-hidden="true"><span class="bonus-toggle-open">Свернуть</span><span class="bonus-toggle-closed">Развернуть</span></span>
       </summary>
       <div class="panel-body">
         ${overlaps.length ? `<div class="bonus-warning">${icon('info')}<div><strong>Проверьте ручные поправки.</strong> Автобонусы уже учтены; если вы вписывали те же бонусы вручную, возможен двойной счёт. Совпадения: ${esc(overlapText)}.</div></div>` : ''}
-        <div class="bonus-groups">${groupsHtml}</div>
+        <div class="bonus-groups">${groupsHtml}${manualOnlyHtml}</div>
         <div class="bonus-panel-actions"><button class="btn btn-sm" type="button" data-nav="character">Персонаж</button></div>
       </div>
     </details>`;
@@ -5208,6 +5540,10 @@
     const warnings = attributeWarnings(ch, meta);
     if (d.usedEssence > 6) warnings.push('Сумма Сущности аугментаций превышает 6');
     if (d.essence < 0) warnings.push('Сущность ушла ниже нуля');
+    warnings.push(...incompatibilityWarnings(ch));
+    if (d.armorStrengthPenalty > 0) {
+      warnings.push(`Бонус аксессуаров брони ${fmt(d.armorBonusRaw)} превышает Силу ${fmt(d.attrs.strength)}: по RAW −${fmt(d.armorStrengthPenalty)} к Ловкости и Реакции (уже учтено в пулах)`);
+    }
     const activeExample = currentCreationExample();
     const demoBanner = state.isDemo ? (activeExample ? `
       <div class="demo-banner">
@@ -5332,7 +5668,7 @@
             <div class="limit-row">
               <div class="limit-card"><div class="limit-value">${d.mentalLimit}</div><div class="limit-label">Ментальный</div>${limitSourceHtml(Math.ceil((d.attrs.logic * 2 + d.attrs.intuition + d.attrs.willpower) / 3), d.autoTotals.mentalLimit, d.adjustments.mentalLimit)}</div>
               <div class="limit-card"><div class="limit-value">${d.physicalLimit}</div><div class="limit-label">Физический</div>${limitSourceHtml(Math.ceil((d.attrs.strength * 2 + d.attrs.body + d.attrs.reaction) / 3), d.autoTotals.physicalLimit, d.adjustments.physicalLimit)}</div>
-              <div class="limit-card"><div class="limit-value">${d.socialLimit}</div><div class="limit-label">Социальный</div>${limitSourceHtml(Math.ceil((d.attrs.charisma * 2 + d.attrs.willpower + Math.max(0, d.essence)) / 3), d.autoTotals.socialLimit, d.adjustments.socialLimit)}</div>
+              <div class="limit-card"><div class="limit-value">${d.socialLimit}</div><div class="limit-label">Социальный</div>${limitSourceHtml(Math.ceil((d.attrs.charisma * 2 + d.attrs.willpower + Math.max(0, d.essenceFloor)) / 3), d.autoTotals.socialLimit, d.adjustments.socialLimit)}</div>
             </div>
             <div class="derived-list">
               <div class="derived-row"><span>Бросок инициативы</span><strong>${d.initiative} + ${d.initiativeDice}к6</strong></div>
@@ -5349,7 +5685,7 @@
               <div class="derived-row"><span>Переноска</span><strong>${fmt(d.carry)} кг</strong></div>
               <div class="derived-row"><span>Скорость</span><strong>Шаг ${fmt(d.walk)} м · Бег ${fmt(d.run)} м · Спринт +${fmt(d.sprintPerSuccess)} м/успех</strong></div>
               <div class="derived-row"><span>Запас Кармы</span><strong>${fmt(karmaSummary.current)} <small>· нач. ${fmt(karmaSummary.base)} · +${fmt(karmaSummary.earned)} / −${fmt(karmaSummary.spent)}</small></strong></div>
-              <div class="derived-row"><span>Броня (надето)</span><strong>${fmt(d.armorFromItems)}${d.adjustments.armor ? ` <small>+ ${fmt(d.adjustments.armor)} поправка</small>` : ''}${autoBonusFormulaFor('armor', d) ? ` <small>+ ${esc(autoBonusFormulaFor('armor', d))}</small>` : ''}</strong></div>
+              <div class="derived-row"><span>Броня (надето)</span><strong>${fmt(d.armorFromItems)}${d.armorStack ? ` <small>стек +${fmt(d.armorStack)}</small>` : ''}${d.armorBonusRaw ? ` <small>аксессуары +${fmt(d.armorBonusRaw)}${d.armorStrengthPenalty ? `, штраф −${fmt(d.armorStrengthPenalty)} Лов/Реак` : ''}</small>` : ''}${d.adjustments.armor ? ` <small>+ ${fmt(d.adjustments.armor)} поправка</small>` : ''}${autoBonusFormulaFor('armor', d) ? ` <small>+ ${esc(autoBonusFormulaFor('armor', d))}</small>` : ''}</strong></div>
               <div class="derived-row"><span>Очки силы адепта</span><strong>${fmt(d.powerPoints, 2)}${num(d.effectiveMagic) ? ` / ${fmt(d.effectiveMagic)}` : ''}</strong></div>
               <div class="derived-row"><span>Ранения</span><strong class="${d.woundPenalty ? 'value-amber' : ''}">${d.woundPenalty ? `−${d.woundPenalty}` : '0'}</strong></div>
             </div>
@@ -5894,7 +6230,12 @@
     const entries = [
       { id: 'attributes', label: 'Атрибуты', used: plan.attributeSpent, limit: plan.attributeBudget, format: value => fmt(value) },
       { id: 'sap', label: 'Спец. атрибуты', used: plan.sapSpent, limit: plan.sapBudget, format: value => fmt(value) },
-      { id: 'skills', label: 'Умения', used: plan.skillSpent, limit: plan.skillBudget ? plan.skillBudget.normal : null, format: value => fmt(value) },
+      {
+        id: 'skills', label: 'Умения', used: plan.skillSpent, limit: plan.skillBudget ? plan.skillBudget.normal : null, format: value => fmt(value),
+        note: plan.skillRatingSpent !== undefined
+          ? `рейтинги ${fmt(plan.skillRatingSpent)} + специализации ${fmt(plan.specPointCount)}${plan.specKarmaCount ? `; ещё ${fmt(plan.specKarmaCount)} за 7 Кармы` : ''}`
+          : '',
+      },
       { id: 'knowledge', label: 'Знания и языки', used: plan.knowledgeSpent, limit: plan.knowledgeBudget, format: value => fmt(value) },
       { id: 'resources', label: 'Ресурсы', used: plan.resourceSpent, limit: plan.resourceBudget, format: value => fmtMoney(value) },
       { id: 'skillgroups', label: 'Группы умений', used: plan.groupSpent, limit: plan.skillBudget ? plan.skillBudget.group : null, format: value => fmt(value) },
@@ -5909,6 +6250,7 @@
         <div class="compact-budget-head"><span class="micro">${esc(entry.label)}</span><span class="compact-budget-status">${esc(status)}</span></div>
         <div class="compact-budget-numbers"><strong>${entry.format(entry.used)}</strong><span>/ ${hasBudget ? entry.format(entry.limit) : '—'}</span></div>
         <div class="meter compact-meter"><div class="meter-fill${tone === 'over' ? ' is-danger' : ''}" style="width:${percent}%"></div></div>
+        ${entry.note ? `<div class="compact-budget-note">${esc(entry.note)}</div>` : ''}
       </div>`;
     }).join('')}</div>`;
   }
@@ -5956,10 +6298,12 @@
       ['Достоинства', `−${plan.positiveCost}`, ''],
       ['Метатип', `−${plan.metatypeKarmaCost}`, plan.metatypeKarmaCost ? 'доплата за вариант или метаразумного' : ''],
       ['Обмен в нюйены', `−${plan.conversion}`, plan.conversion ? `+${fmtMoney(plan.conversion * 2000)} к ресурсам` : ''],
+      ['Специализации за Карму', `−${plan.specKarmaCost || 0}`, plan.specKarmaCost ? `${plan.specKarmaCount} × 7 Кармы` : ''],
+      ['Контакты сверх пула', `−${plan.contactKarma || 0}`, plan.contactKarma ? `${plan.contactTotal} из ${plan.contactFree} бесплатных` : ''],
     ];
     return `<div class="karma-breakdown">
       ${items.map(([label, value, note]) => `<div class="karma-item"><span class="micro">${esc(label)}</span><strong>${esc(value)}</strong>${note ? `<small>${esc(note)}</small>` : ''}</div>`).join('')}
-      <div class="karma-item is-total"><span class="micro">Остаток Кармы</span><strong class="${plan.karmaBalance < 0 ? 'value-danger' : 'value-acid'}">${esc(plan.karmaBalance)}</strong><small>без учёта будущих покупок за Карму</small></div>
+      <div class="karma-item is-total"><span class="micro">Остаток Кармы</span><strong class="${plan.karmaBalance < 0 ? 'value-danger' : 'value-acid'}">${esc(plan.karmaBalance)}</strong><small>с учётом специализаций за Карму и контактов сверх пула</small></div>
     </div>`;
   }
 
@@ -6000,7 +6344,7 @@
     const more = !completed && plan.warnings.length > 1 ? ` и ещё ${plan.warnings.length - 1} ${plural(plan.warnings.length - 1, ['замечание', 'замечания', 'замечаний'])}` : '';
     return `<section class="panel mt-16 creation-finish-panel" id="creationFinishPanel">
       <div class="panel-head">
-        <div><h2>${completed ? 'Создание завершено' : 'Завершить создание'} <span class="badge ${completed ? 'acid' : ready ? 'acid' : ''}">${completed ? 'игровой режим' : ready ? 'готово к финишу' : 'нужны правки'}</span></h2><p>${completed ? 'Лист уже работает в игровом режиме: доступны HUD и развитие за Карму. Строительные бюджеты можно по-прежнему смотреть на вкладке «Создание».' : 'Финал перенесёт стартовые остатки в журнал, включит игровой HUD и откроет развитие за Карму. После этого персонаж считается готовым к игре.'}</p></div>
+        <div><h2>${completed ? 'Создание завершено' : 'Завершить создание'} <span class="badge ${completed ? 'acid' : ready ? 'acid' : ''}">${completed ? 'игровой режим' : ready ? 'готово к финишу' : 'нужны правки'}</span></h2><p>${completed ? 'Лист уже работает в игровом режиме: доступны HUD и развитие за Карму. Строительные бюджеты можно по-прежнему смотреть на вкладке «Создание».' : 'Финал сохранит ручные записи журнала и пересчитает стартовый запас так, чтобы текущая Карма совпала с расчётным остатком, включит игровой HUD и откроет развитие за Карму. После этого персонаж считается готовым к игре.'}</p></div>
         ${completed ? '' : `<button class="btn btn-primary" type="button" data-action="finish-creation"${ready ? '' : ' disabled'}>${icon('check')} Завершить создание</button>`}
       </div>
       <div class="panel-body">
@@ -6045,7 +6389,7 @@
             </div>
             <p class="save-note">${esc(data.note)}</p>
           </div>
-          <p class="save-note">Текущие значения Кармы и нюйенов будут заменены стартовыми расчётными. После подтверждения появится кнопка «Отменить».</p>
+          <p class="save-note">Ручные записи журнала Кармы сохранятся. Стартовый запас пересчитается так, чтобы текущая Карма совпала с расчётным остатком; стартовые нюйены заменят текущие. После подтверждения появится кнопка «Отменить».</p>
         </div>
         <div class="modal-footer">
           <button class="btn" type="button" data-action="close-modal">Отмена</button>
@@ -6066,8 +6410,12 @@
     const data = creationFinalizeData(plan);
     const undoId = rememberUndo('Завершение создания');
     const ch = state.character;
-    ch.karmaBase = data.startingKarma;
-    ch.karmaLog = [];
+    // Ручные записи журнала (например, списание за контакты или
+    // специализации) сохраняются. Стартовый запас подбирается так, чтобы
+    // текущая Карма после финала совпала с расчётным остатком плана:
+    // base + earned − spent = startingKarma.
+    const karmaSummary = karmaLedgerSummary(ch);
+    ch.karmaBase = Math.max(0, Math.round(data.startingKarma + karmaSummary.spent - karmaSummary.earned));
     ch.nuyenBalance = data.startingNuyen;
     ch.creation.completed = true;
     ch.creation.completedAt = new Date().toISOString();
@@ -6146,7 +6494,8 @@
             <label class="field"><span class="field-label">Перевести Карму в нюйены (0–10)</span><input class="input" type="number" data-num-bind="creation.karmaToNuyen" value="${esc(c.karmaToNuyen)}" min="0" max="10" step="1"></label>
             <div class="save-note" style="align-self:end;padding-bottom:7px">1 очко Кармы = 2 000 ¥. Максимум 10 очков Кармы дают +20 000 ¥ к бюджету ресурсов.</div>
           </div>
-          <div class="save-note" style="margin-top:14px">В расчёт входят только качества, метатип и обмен в нюйены. Заклинания сверх бесплатных, фокусы, контакты, связывание духов и покупка очков силы мистического адепта за Карму требуют отдельного учёта.</div>
+          <p class="save-note" id="creationKarmaExtras">Контакты: ${fmt(plan.contactTotal)} из ${fmt(plan.contactFree)} бесплатных (от природной Харизмы); сверх пула — ${fmt(plan.contactKarma)} Кармы. Специализации: ${fmt(plan.specCount)} — ${fmt(plan.specPointCount)} очк. умений${plan.specKarmaCount ? ` и ${fmt(plan.specKarmaCount)} × 7 Кармы` : ''}.</p>
+          <div class="save-note" style="margin-top:14px">В расчёт входят качества, метатип, обмен в нюйены, специализации за Карму и контакты сверх бесплатного пула. Заклинания сверх бесплатных, фокусы, связывание духов и покупка очков силы мистического адепта за Карму требуют отдельного учёта.</div>
         </div>
       </section>`;
   }
@@ -6459,6 +6808,8 @@
     const ch = state.character;
     const query = norm(state.ui.skillFilter);
     const d = getDerived();
+    const creation = getCreation();
+    const usesSpecPoints = ['priority', 'sum10'].includes(creation.method) && !creation.completed;
     const rows = ch.skills.filter(skill => {
       if (!query) return true;
       return norm(`${skill.name} ${skill.spec || ''} ${attrLabelForSkill(skill)} ${skillSummaryFor(skill)}`).includes(query);
@@ -6473,6 +6824,7 @@
       const groupHint = skillGroupNamesFor(skill);
       const info = skillRollInfo(skill, ch, d);
       const special = skill.special === 'magic' || skill.special === 'resonance';
+      const specText = String(skill.spec || '').trim();
       const summary = skillSummaryFor(skill);
       const rollNotes = [];
       if (info.untrained && info.canDefault) rollNotes.push('Проверка по умолчанию: штраф −1 уже учтён.');
@@ -6489,7 +6841,7 @@
         </td>
         <td data-label="Атрибут"><span class="badge ${special ? 'violet' : 'cyan'}">${esc(attrLabelForSkill(skill))}</span></td>
         <td data-label="Рейтинг"><input class="input table-input" type="number" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="rating" value="${esc(skill.rating)}" min="0" max="13" step="1" aria-label="Рейтинг навыка ${esc(skill.name)}"></td>
-        <td data-label="Специализация"><input class="input skill-spec-input" type="text" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="spec" value="${esc(skill.spec || '')}" placeholder="Специализация (если есть)" aria-label="Специализация навыка ${esc(skill.name)}"></td>
+        <td data-label="Специализация"><input class="input skill-spec-input" type="text" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="spec" value="${esc(skill.spec || '')}" placeholder="Специализация (если есть)" aria-label="Специализация навыка ${esc(skill.name)}">${usesSpecPoints && specText ? `<label class="spec-payment" title="В priority/Sum-to-Ten специализация стоит 1 очко умений. Отметьте, чтобы оплатить её 7 Кармой."><input type="checkbox" data-arr="skills" data-uid="${esc(skill.uid)}" data-key="specKarma"${skill.specKarma === true ? ' checked' : ''}> <span>${skill.specKarma === true ? 'Оплата: 7 Кармы' : 'Оплата: 1 очко умений'}</span></label>` : ''}</td>
         <td data-label="Бросок"><div class="skill-pool-row"><div class="skill-pool"><strong>${info.blocked ? '—' : info.pool}</strong><small>${info.blocked ? 'нельзя' : 'куб.'}</small>${info.hasSpec ? `<span class="skill-special">+2 → ${info.pool + 2}</span>` : ''}</div><button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${info.blocked ? ' disabled' : ''} aria-label="${esc(info.blocked ? `Навык «${skill.name}» нельзя использовать по умолчанию` : `Бросить навык «${skill.name}»: ${info.pool}к6`)}" title="${esc(info.blocked ? 'Нельзя использовать по умолчанию: нужен рейтинг навыка 1+' : `Бросить ${info.pool}к6`)}">${icon('dice')} Бросить</button></div>${info.blocked ? '<div class="skill-default-note">Нельзя по умолчанию: нужен рейтинг</div>' : info.untrained && info.canDefault ? '<div class="skill-default-note is-penalty">Штраф −1 за проверку по умолчанию</div>' : ''}${info.autoNote ? `<div class="skill-default-note is-bonus">${esc(info.autoNote)}</div>` : ''}</td>
         <td data-label="Удалить"><button class="icon-btn is-danger" type="button" data-action="remove-row" data-arr="skills" data-uid="${esc(skill.uid)}" aria-label="Удалить навык ${esc(skill.name)}" title="Удалить">${icon('trash')}</button></td>
       </tr>${summary ? `<tr class="skill-description-row"><td colspan="6"><details class="skill-description"><summary>Что делает навык</summary><p>${esc(summary)}</p></details></td></tr>` : ''}`;
@@ -6586,6 +6938,7 @@
         ${levelControl}
         <textarea class="note-input" rows="1" data-arr="qualities" data-uid="${esc(q.uid)}" data-key="note" placeholder="Уточнение: атрибут, дух, кодекс…" aria-label="Примечание к качеству ${esc(q.name)}">${esc(q.note || '')}</textarea>
       </div>
+      ${autoBonusChipsHtml('quality', q)}
       ${summary ? `<details class="quality-effect"><summary>Что делает</summary><p>${esc(summary)}</p></details>` : ''}
     </div>`;
   }
@@ -6653,6 +7006,10 @@
 
   function weaponPoolHtml(entry) {
     const pool = weaponDicePool(entry);
+    const accuracyBase = pool.smartgun && pool.smartlinkDice ? weaponAccuracyBase(entry) : null;
+    const smartlinkNote = pool.smartgun && pool.smartlinkDice
+      ? `<div class="save-note weapon-smartlink-note">Смартлинк: +${fmt(pool.smartlinkDice)}к6 к атаке${accuracyBase !== null ? ` и Точность ${fmt(accuracyBase + 2)} (база ${fmt(accuracyBase)} + 2)` : ' и +2 к Точности'} — беспроводной бонус смартгана.</div>`
+      : '';
     const skillSpec = pool.hasSpec ? String(pool.skill?.spec || '').trim() : '';
     const detail = pool.blocked
       ? `${pool.attrLabel} ${fmt(pool.attr)} + ${pool.skillName} ${fmt(pool.rating)} — нельзя по умолчанию`
@@ -6663,7 +7020,7 @@
     if (pool.autoNote) notes.push(pool.autoNote);
     if (skillSpec) notes.push(`Специализация «${skillSpec}»: добавьте +2 к пулу, если применима.`);
     const rollAttrs = pool.blocked ? '' : overviewRollAttrs({ pool: pool.pool, label: `Атака: ${entry.name}`, detail, note: notes.join(' '), kind: 'weapon' });
-    return `<div class="weapon-pool-row"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}<button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${pool.blocked ? ' disabled' : ''} aria-label="${esc(pool.blocked ? `Нельзя бросить атаку «${entry.name}»: навык «${pool.skillName}» не используется по умолчанию` : `Бросить атаку «${entry.name}»: ${pool.pool}к6`)}">${icon('dice')} Бросить</button></div>`;
+    return `<div class="weapon-pool-row"><span class="badge">${esc(pool.skillName)}</span><strong>${pool.pool}к6</strong><small>${esc(pool.attrLabel)} ${fmt(pool.attr)} + рейтинг ${fmt(pool.rating)}${pool.wound ? ` − ${pool.wound}` : ''}</small>${pool.hasSpec ? '<small>+2 со специализацией</small>' : ''}<button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${pool.blocked ? ' disabled' : ''} aria-label="${esc(pool.blocked ? `Нельзя бросить атаку «${entry.name}»: навык «${pool.skillName}» не используется по умолчанию` : `Бросить атаку «${entry.name}»: ${pool.pool}к6`)}">${icon('dice')} Бросить</button></div>${smartlinkNote}`;
   }
 
   function weaponCardHtml(entry) {
@@ -6728,6 +7085,11 @@
   }
 
   function armorCardHtml(entry) {
+    const parts = armorRatingParts(entry);
+    const stack = armorEntryIsStack(entry);
+    const armorLabel = parts.base > 0
+      ? (parts.bonus ? `${fmtAuto(parts.base)} + ${fmtAuto(parts.bonus)} ${stack ? 'стек' : 'аксессуар'}` : fmtAuto(parts.base, 2))
+      : (parts.bonus ? `+${fmtAuto(parts.bonus)}` : fmtAuto(entry.rating, 2));
     return `<article class="item-card ${entry.equipped ? '' : 'is-off'}" data-item-uid="${esc(entry.uid)}">
       <div class="item-head">
         <div class="item-heading">
@@ -6744,7 +7106,7 @@
         </div>
       </div>
       <div class="stat-chips">
-        ${chip('Броня', fmtAuto(entry.rating, 2))}
+        ${chip('Броня', armorLabel)}
         ${statChips((entry.stats || []).filter(stat => stat.label !== 'Рейтинг брони'), 4)}
       </div>
       <div class="item-fields">
@@ -6752,10 +7114,27 @@
         <label class="mini-field">Цена за ед.<input class="input" type="number" data-arr="armor" data-uid="${esc(entry.uid)}" data-key="cost" value="${entry.costKnown ? esc(entry.cost) : ''}" min="0" step="1" placeholder="—"></label>
         <label class="mini-field">Кол-во<input class="input" type="number" data-arr="armor" data-uid="${esc(entry.uid)}" data-key="qty" value="${esc(entry.qty)}" min="1" step="1"></label>
       </div>
+      ${parts.base > 0 && parts.bonus ? `<label class="stack-toggle" title="Стек — бонус совместимости (например, «12/+4»). Он входит в броню, но не считается аксессуаром и не ограничивается Силой."><input type="checkbox" data-arr="armor" data-uid="${esc(entry.uid)}" data-key="stackBonus"${stack ? ' checked' : ''}> <span>Стек / совместимость: +${fmtAuto(parts.bonus)} не входит в пул Силы</span></label>` : ''}
       ${armorModsSectionHtml(entry)}
       ${wirelessNoteHtml(entry)}
       <textarea class="note-input" rows="1" data-arr="armor" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: цвет, подкладка, модификации…" aria-label="Заметка к броне ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
+  }
+
+  function armorStrengthSettingsHtml(d = getDerived()) {
+    const ch = state.character;
+    const mode = d.armorStrengthMode || armorStrengthMode(ch);
+    const raw = num(d.armorBonusRaw, 0);
+    const strength = num(d.attrs?.strength, 0);
+    return `<div class="armor-strength-settings">
+      <label class="mini-field">Аксессуары сверх Силы
+        <select class="input" data-bind="armorStrengthMode" aria-label="Правило бонуса аксессуаров брони сверх Силы">
+          <option value="raw"${mode === 'raw' ? ' selected' : ''}>RAW: полный бонус и штраф Ловкости/Реакции</option>
+          <option value="cap"${mode === 'cap' ? ' selected' : ''}>Кап: не больше Силы, без штрафа</option>
+        </select>
+      </label>
+      <p class="save-note">Бонус аксессуаров: ${fmt(raw)} · Сила: ${fmt(strength)}${raw > strength ? ` · превышение ${fmt(Math.max(0, raw - strength))}` : ''}. По RAW за каждые 2 полных очка превышения — −1 к Ловкости и Реакции. Стековые бонусы («12/+4») учитываются отдельно и в пул Силы не входят.</p>
+    </div>`;
   }
 
   function isMatrixGear(item) {
@@ -6999,7 +7378,7 @@
     return `
       ${viewHead('Арсенал', 'Снаряжение', 'Оружие, броня, уличное снаряжение и снаряжение нетраннера. Кибердека осталась на вкладке «Кибердека». Броня складывается из отмеченных предметов; снаряжение и модификации входят в стоимость.', pickerTrigger('Добавить оружие', 'weapon', 'Добавить оружие'))}
       <div class="summary-strip">
-        ${summaryBox('Броня сейчас', `${fmt(d.armor)} <small>${d.armorFromItems ? `(${fmt(d.armorFromItems)} с вещей + ${fmt(d.adjustments.armor)} поправка)` : 'по поправкам'}</small>`)}
+        ${summaryBox('Броня сейчас', `${fmt(d.armor)} <small>${d.armorFromItems ? `(${fmt(d.armorFromItems)} с вещей${d.armorStrengthPenalty ? `, штраф −${fmt(d.armorStrengthPenalty)} Лов/Реак` : ''} + ${fmt(d.adjustments.armor)} поправка)` : 'по поправкам'}</small>`)}
         ${summaryBox('Оружие', `${ch.weapons.length} <small>${plural(ch.weapons.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
         ${summaryBox('Оптика и аудио', `${opticsEntries.length} <small>${plural(opticsEntries.length, ['устройство', 'устройства', 'устройств'])}</small>`)}
         ${summaryBox('Уличное снаряжение', `${streetEntries.length} <small>${plural(streetEntries.length, ['позиция', 'позиции', 'позиций'])}</small>`)}
@@ -7022,6 +7401,10 @@
         <div class="panel-head">
           <div><h2>Броня <span class="badge">${ch.armor.length}</span></h2><p>Кнопка «Надето / Снято» включает предмет в общий рейтинг брони. В карточке можно раскрыть модификации брони: они тратят её ёмкость и добавляют описание эффекта.</p></div>
           ${pickerTrigger('Добавить броню', 'armor', 'Добавить броню')}
+        </div>
+        <div class="panel-body">
+          ${armorStrengthSettingsHtml(d)}
+          ${d.armorStrengthPenalty ? warningBox([`Бонус аксессуаров ${fmt(d.armorBonusRaw)} превышает Силу ${fmt(d.attrs.strength)}: по RAW −${fmt(d.armorStrengthPenalty)} к Ловкости и Реакции. Штраф уже учтён в атрибутах, уклонении, инициативе и физическом пределе.`]) : ''}
         </div>
         <div class="panel-body flush">
           ${ch.armor.length ? `<div class="cards-grid">${ch.armor.map(armorCardHtml).join('')}</div>` : armorEmpty}
@@ -7167,6 +7550,14 @@
       ? `<label class="mini-field">Рейтинг<select class="input" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="rating" aria-label="Рейтинг импланта ${esc(entry.name)}">${Array.from({ length: Math.max(1, num(entry.ratingMax, 6)) }, (_, index) => `<option value="${index + 1}"${index + 1 === num(entry.rating, 1) ? ' selected' : ''}>${index + 1}</option>`).join('')}</select></label>`
       : '';
     const availability = augmentAvailText(entry);
+    const availabilityBase = augmentBaseAvailText(entry);
+    const availabilityMod = num(grade.avail, 0);
+    const availabilityNote = availabilityMod
+      ? `, Доступность ${availabilityMod > 0 ? '+' : '−'}${fmtAuto(Math.abs(availabilityMod))}${availabilityNumber(availabilityBase) !== null ? ` (${availabilityBase} → ${availability})` : ''}`
+      : '';
+    const needsGmApproval = !getCreation().completed && (
+      entry.grade === 'beta' || entry.grade === 'delta' || (availabilityNumber(availability) !== null && availabilityNumber(availability) > 12)
+    );
     const capacity = augmentCapacityText(entry);
     return `<article class="item-card" data-item-uid="${esc(entry.uid)}">
       <div class="item-head">
@@ -7194,11 +7585,13 @@
         <label class="mini-field">${entry.rating !== null && entry.rating !== undefined ? 'Цена (за рейтинг)' : 'Цена (база)'}<input class="input" type="number" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="unitCost" value="${entry.costKnown ? esc(entry.unitCost) : ''}" min="0" step="1" placeholder="—"></label>
         <label class="mini-field">${entry.rating !== null && entry.rating !== undefined ? 'Сущность (за рейтинг)' : 'Сущность (база)'}<input class="input" type="number" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="unitEssence" value="${entry.essenceKnown ? esc(entry.unitEssence) : ''}" min="0" step="0.01" placeholder="—"></label>
         <label class="mini-field">Кол-во<input class="input" type="number" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="qty" value="${esc(entry.qty)}" min="1" step="1"></label>
+        ${autoBonusChoiceControlHtml(entry, 'augment', 'augments')}
       </div>
       ${augmentAddonsPanelHtml(entry)}
       ${entry.rating !== null && entry.rating !== undefined ? `<div class="save-note">Рейтинг ${esc(entry.rating)} из ${esc(entry.ratingMax || 6)}: цена, Сущность, доступность и ёмкость уже пересчитаны. Ёмкость и доступность — по формулам «Рейтинг × N» из таблицы.</div>` : ''}
       ${!entry.costKnown || !entry.essenceKnown ? '<div class="warning-text">В источнике значение не указано или приведено формулой — введите базовые цену и Сущность вручную.</div>' : ''}
-      <div class="save-note">Сорт «${esc(grade.label)}»: Сущность ×${esc(fmtAuto(grade.essence, 2))}, цена ×${esc(fmtAuto(grade.cost, 2))}.</div>
+      <div class="save-note">Сорт «${esc(grade.label)}»: Сущность ×${esc(fmtAuto(grade.essence, 2))}, цена ×${esc(fmtAuto(grade.cost, 2))}${esc(availabilityNote)}.</div>
+      ${needsGmApproval ? `<label class="gm-approval-toggle"><input type="checkbox" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="gmApproved"${entry.gmApproved === true ? ' checked' : ''}> <span>Разрешение МИ / Restricted Gear — снять замечание о сорте или Доступности</span></label>` : ''}
       ${wirelessNoteHtml(entry)}
       <textarea class="note-input" rows="1" data-arr="augments" data-uid="${esc(entry.uid)}" data-key="note" placeholder="Заметка: где установлено, побочные эффекты…" aria-label="Заметка к ${esc(entry.name)}">${esc(entry.note || '')}</textarea>
     </article>`;
@@ -7210,8 +7603,10 @@
     const augmentCost = ch.augments.reduce((sum, entry) => sum + augmentEffectiveCost(entry) * Math.max(1, num(entry.qty, 1)), 0);
     const unknown = ch.augments.filter(entry => !entry.costKnown || !entry.essenceKnown).length;
     const essencePercent = clamp((d.usedEssence / 6) * 100, 0, 100);
+    const gradeWarnings = augmentGradeWarnings(ch);
+    const conflictWarnings = incompatibilityWarnings(ch);
     return `
-      ${viewHead('Хром и биология', 'Импланты и препараты', 'Кибервэр, биовэр, нанотех, генетика и препараты. Сорт меняет Сущность и цену: Альфа — 0,8 и ×2, Бета — 0,7 и ×4, Дельта — 0,5 и ×10. Базовые значения можно поправить вручную.', pickerTrigger('Добавить аугментацию', AUGMENT_KINDS, 'Добавить аугментацию или препарат'))}
+      ${viewHead('Хром и биология', 'Импланты и препараты', 'Кибервэр, биовэр, нанотех, генетика и препараты. Сорт меняет Сущность, цену и Доступность: Альфа — 0,8 / ×1,2 / +2, Бета — 0,7 / ×1,5 / +4, Дельта — 0,5 / ×2,5 / +8, Б/у — 1,25 / ×0,75 / −4. На создании доступны стандарт, Альфа и Б/у; Бета и Дельта — с решения МИ. Базовые значения можно поправить вручную.', pickerTrigger('Добавить аугментацию', AUGMENT_KINDS, 'Добавить аугментацию или препарат'))}
       <section class="panel">
         <div class="panel-head">
           <div><h2>Сущность и вложения</h2><p>Сущность = 6 − сумма эффективной Сущности установленного. Учитывайте Несовместимость и правила вашей игры для генетики, нанотеха и препаратов.</p></div>
@@ -7226,6 +7621,8 @@
           <div class="meter"><div class="meter-fill ${d.usedEssence > 6 ? 'is-danger' : ''}" style="width:${essencePercent}%"></div></div>
           ${d.usedEssence > 6 ? `<div class="warning-box">${icon('warning')}<div>Сумма Сущности превышает 6. Уберите лишние импланты или проверьте базовые значения.</div></div>` : ''}
           ${unknown ? `<div class="warning-box">${icon('info')}<div>У ${unknown} ${plural(unknown, ['позиции', 'позиций', 'позиций'])} цена или Сущность не распознаны из книги. Введите значения вручную — без них сумма неполная.</div></div>` : ''}
+          ${gradeWarnings.length ? warningBox(gradeWarnings) : ''}
+          ${conflictWarnings.length ? warningBox(conflictWarnings) : ''}
         </div>
       </section>
       <section class="panel mt-16">
@@ -7380,12 +7777,13 @@
     const attr = knowledgeAttributeFor(entry);
     const pool = knowledgePool(entry);
     const d = getDerived();
+    const native = isNativeLanguageEntry(entry);
     const detail = `${ATTR_LABELS[attr]} ${fmt(attrTotal(attr))} + рейтинг ${fmt(num(entry.rating))}${d.woundPenalty ? ` − раны ${d.woundPenalty}` : ''}`;
-    const note = entry.spec ? `Специализация «${entry.spec}»: добавьте +2 к пулу, если применима.` : '';
+    const note = entry.spec && !native ? `Специализация «${entry.spec}»: добавьте +2 к пулу, если применима.` : '';
     const rollAttrs = pool > 0 ? overviewRollAttrs({ pool, label: entry.name, detail, note, kind: 'knowledge' }) : '';
     return `<article class="knowledge-card" data-item-uid="${esc(entry.uid)}">
       <div class="knowledge-card-head">
-        <div><strong>${esc(entry.name)}</strong><div class="chip-row" style="margin-top:4px"><span class="badge">${esc(entry.category || 'Прочее')}</span><span class="badge cyan">${esc(ATTR_LABELS[attr])}</span></div></div>
+        <div><strong>${esc(entry.name)}</strong><div class="chip-row" style="margin-top:4px"><span class="badge">${esc(entry.category || 'Прочее')}</span><span class="badge cyan">${esc(ATTR_LABELS[attr])}</span>${native ? '<span class="badge acid">родной · 0 очков</span>' : ''}</div></div>
         <button class="icon-btn is-danger" type="button" data-action="remove-row" data-arr="knowledge" data-uid="${esc(entry.uid)}" aria-label="Удалить знание ${esc(entry.name)}" title="Удалить">${icon('trash')}</button>
       </div>
       <div class="knowledge-card-fields">
@@ -7393,6 +7791,7 @@
         <label class="mini-field">Атрибут<select class="input" data-arr="knowledge" data-uid="${esc(entry.uid)}" data-key="attribute">${['logic', 'intuition', 'charisma'].map(key => `<option value="${key}"${key === attr ? ' selected' : ''}>${ATTR_LABELS[key]}</option>`).join('')}</select></label>
         <input class="input" type="text" data-arr="knowledge" data-uid="${esc(entry.uid)}" data-key="spec" value="${esc(entry.spec || '')}" placeholder="Специализация / язык" aria-label="Специализация ${esc(entry.name)}">
         <input class="input" type="text" data-arr="knowledge" data-uid="${esc(entry.uid)}" data-key="note" value="${esc(entry.note || '')}" placeholder="Заметка" aria-label="Заметка к ${esc(entry.name)}">
+        <label class="knowledge-native-toggle"><input type="checkbox" data-arr="knowledge" data-uid="${esc(entry.uid)}" data-key="nativeLanguage"${native ? ' checked' : ''}> <span>Родной язык — 0 очков</span></label>
       </div>
       <div class="knowledge-card-pool-row"><div class="knowledge-card-pool"><strong>${pool}к6</strong><small>кубиков</small></div><button class="btn btn-sm skill-roll-btn" type="button" ${rollAttrs}${pool <= 0 ? ' disabled' : ''} aria-label="${esc(pool > 0 ? `Бросить знание «${entry.name}»: ${pool}к6` : `Пул знания «${entry.name}» равен нулю`)}">${icon('dice')} Бросить</button></div>
     </article>`;
@@ -7401,15 +7800,18 @@
   function renderKnowledge() {
     const ch = state.character;
     const plan = computeCreationPlan();
+    const nativeCount = ch.knowledge.filter(isNativeLanguageEntry).length;
     const categories = ['Академическое', 'Профессиональное', 'Занимательное', 'Уличное', 'Язык', 'Прочее'];
     return `
       ${viewHead('Справочник бегущего', 'Знания и языки', 'Здесь хранятся знания, языки и собственные компетенции персонажа. Добавляйте свои записи: рейтинг, категорию, атрибут и специализацию. Пул кубиков считается как атрибут + рейтинг − раны.')}
       <div class="summary-strip">
         ${summaryBox('Очки знаний и языков', `${plan.knowledgeSpent} / ${plan.knowledgeBudget}`)}
-        ${summaryBox('Формула бюджета', '(Логика + Интуиция) × 2')}
+        ${summaryBox('Формула бюджета', 'природные (Логика + Интуиция) × 2')}
+        ${summaryBox('Родные языки', `${nativeCount} <small>· 0 очков</small>`)}
         ${summaryBox('Записей в разделе', `${ch.knowledge.length}`)}
       </div>
       ${plan.knowledgeSpent > plan.knowledgeBudget ? warningBox([`Очки знаний и языков превышены на ${plan.knowledgeSpent - plan.knowledgeBudget}`]) : ''}
+      <p class="save-note">Бюджет знаний и языков считается от природных Логики и Интуиции: бонусы имплантов и сил его не увеличивают. Родной язык отмечен флажком «Родной язык — 0 очков» и не расходует очки.</p>
       <section class="panel mt-16">
         <div class="panel-head">
           <div><h2>Добавить знание или язык</h2><p>Укажите название, выберите категорию и атрибут. Для языка в качестве названия впишите язык, а в специализацию — диалект или жаргон.</p></div>
@@ -7422,6 +7824,7 @@
             <label class="mini-field">Рейтинг<input class="input" id="customKnowledgeRating" type="number" min="0" max="12" step="1" value="1"></label>
             <input class="input" id="customKnowledgeSpec" type="text" placeholder="Специализация / язык" aria-label="Специализация знания">
             <input class="input" id="customKnowledgeNote" type="text" placeholder="Заметка" aria-label="Заметка к знанию">
+            <label class="knowledge-native-toggle"><input id="customKnowledgeNative" type="checkbox"> <span>Родной язык (0 очков)</span></label>
             <button class="btn btn-primary" type="button" data-action="add-knowledge">${icon('plus')} Добавить</button>
           </div>
         </div>
@@ -8193,7 +8596,7 @@
           <div class="chip-row">${itemKindBadge(item)}${sourceBadge(item)}${item.group ? `<span class="badge">${esc(item.group)}</span>` : ''}</div>
           ${ratingControl}
           <div id="addAugmentPreview">${augmentPreviewHtml(item, rating)}</div>
-          <p class="save-note">Показаны значения для стандартного сорта. Сорт (Альфа, Бета, Дельта) выбирается в карточке после добавления; он изменит цену и Сущность.</p>
+          <p class="save-note">Показаны значения для стандартного сорта. Сорт (Стандарт, Альфа, Бета, Дельта, Б/у) выбирается в карточке после добавления; он изменит цену, Сущность и Доступность.</p>
         </div>
         <div class="modal-footer">
           <button class="btn" type="button" data-action="close-modal">Отмена</button>
@@ -8924,8 +9327,9 @@
     const rating = Math.max(0, int(document.getElementById('customKnowledgeRating')?.value, 0));
     const spec = String(document.getElementById('customKnowledgeSpec')?.value || '').trim();
     const note = String(document.getElementById('customKnowledgeNote')?.value || '').trim();
+    const nativeLanguage = Boolean(document.getElementById('customKnowledgeNative')?.checked);
     if (!Array.isArray(state.character.knowledge)) state.character.knowledge = [];
-    state.character.knowledge.push({ uid: uid('knowledge'), name, category, attribute, rating, spec, note });
+    state.character.knowledge.push({ uid: uid('knowledge'), name, category, attribute, rating, spec, note, nativeLanguage });
     saveState();
     renderView(false);
     showToast(`Знание «${name}» добавлено`);
@@ -10248,8 +10652,9 @@
         entry.manualEssence = false;
         syncAugmentForRating(entry);
       } else if (bucketName === 'armor') {
+        const previousParts = armorRatingParts(entry);
         entry[key] = value;
-        entry.ratingLabel = String(value);
+        entry.ratingLabel = previousParts.bonus ? `${value}/${previousParts.bonus}` : String(value);
       } else {
         entry[key] = value;
       }
@@ -12296,7 +12701,7 @@
       updateSideIdentity();
       return;
     }
-    if (target.matches('[data-arr][data-key]') && target.tagName !== 'SELECT' && target.type !== 'number') {
+    if (target.matches('[data-arr][data-key]') && target.tagName !== 'SELECT' && target.type !== 'number' && target.type !== 'checkbox' && target.type !== 'radio') {
       updateArrayText(target);
     }
     if (target.matches('[data-num-bind]')) {
@@ -12558,6 +12963,22 @@
       return;
     }
     if (target.matches('input[data-arr][data-key]')) {
+      if (target.type === 'checkbox') {
+        const entry = findArrayEntry(target);
+        if (entry) {
+          const key = target.dataset.key;
+          entry[key] = target.checked;
+          if (key === 'nativeLanguage' && !target.checked) {
+            // Снять пометку родного языка, даже если она была задана
+            // специализацией «Родной язык» (так делают Модули Жизни).
+            if (norm(entry.spec || '').startsWith('родной')) entry.spec = '';
+            entry.native = false;
+          }
+          saveState();
+          renderView(true);
+        }
+        return;
+      }
       if (target.type === 'number') {
         updateArrayNumber(target);
         saveState();

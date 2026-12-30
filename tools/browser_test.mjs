@@ -178,10 +178,10 @@ async function testFlow() {
     },
   })`);
   check('Демо-лист загружается', initial.name === 'Алуна Варела', JSON.stringify(initial));
-  check('В подвале боковой панели показана актуальная версия приложения 1.32, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.32', JSON.stringify({ version: initial.version }));
+  check('В подвале боковой панели показана актуальная версия приложения 1.33, а не старая 1.0', initial.version === 'SR5 · локальная версия 1.33', JSON.stringify({ version: initial.version }));
   check('Все 17 разделов навигации на месте', initial.nav === 17, `получено ${initial.nav}`);
   check('В хабе «Игра» первыми идут «Стол», «Журнал» и «Создание»', (await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].slice(0, 3).map(item => item.textContent.trim()).join('|')")) === 'Стол|Журнал|Создание');
-  check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 483 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
+  check('Каталог содержит семь книг', initial.data.weapons === 194 && initial.data.augments === 481 && initial.data.vehicles === 131 && initial.data.spells >= 190 && initial.data.powers >= 60, JSON.stringify(initial.data));
   check('Все метатипы, метаварианты, метаразумные и оборотни загружены', initial.data.metatypes === 36, `получено ${initial.data.metatypes}`);
   const navLabels = await evaluate("[...document.querySelectorAll('#mainNav .nav-item > span:not(.nav-count)')].map(item => item.textContent.trim())");
   check('Добавлены вкладки «Знания», «Кибердека» и «Ширма ведущего»', navLabels.includes('Знания') && navLabels.includes('Кибердека') && navLabels.includes('Ширма ведущего'), JSON.stringify(navLabels));
@@ -407,9 +407,9 @@ async function testFlow() {
   })()`);
   const reactionBonusRow = initialAutoBonuses.rows.find(row => row.target === 'attr:reaction');
   const dodgeBonusRow = initialAutoBonuses.rows.find(row => row.target === 'dodge');
-  check('Обзор показывает источник автоматических бонусов: Реакция +1 от усилителей реакции и Уклонение +2 от Боевого чутья', initialAutoBonuses.rules >= 25 && initialAutoBonuses.panel && initialAutoBonuses.heading.startsWith('Бонусы и источники 2') && initialAutoBonuses.rows.length === 2 && !initialAutoBonuses.warning && reactionBonusRow?.kind === 'augment' && reactionBonusRow.value === '1' && reactionBonusRow.effect === 'Реакция +1' && reactionBonusRow.source === 'Усилители реакции' && reactionBonusRow.detail === 'Кибервэр · рейтинг 1' && dodgeBonusRow?.kind === 'power' && dodgeBonusRow.value === '2' && dodgeBonusRow.effect === 'Уклонение +2к6' && dodgeBonusRow.source === 'Боевое Чутьё' && dodgeBonusRow.detail === 'Сила адепта · уровень 2' && initialAutoBonuses.dodgeValue === '11' && initialAutoBonuses.dodgeNote.includes('Боевое Чутьё +2к6'), JSON.stringify(initialAutoBonuses));
+  check('Обзор показывает источник автоматических бонусов: Реакция +1 от усилителей реакции и Уклонение +2 от Боевого чутья', initialAutoBonuses.rules >= 25 && initialAutoBonuses.panel && initialAutoBonuses.heading.startsWith('Бонусы и источники 5') && initialAutoBonuses.rows.length === 5 && !initialAutoBonuses.warning && reactionBonusRow?.kind === 'augment' && reactionBonusRow.value === '1' && reactionBonusRow.effect === 'Реакция +1' && reactionBonusRow.source === 'Усилители реакции' && reactionBonusRow.detail === 'Кибервэр · рейтинг 1' && dodgeBonusRow?.kind === 'power' && dodgeBonusRow.value === '2' && dodgeBonusRow.effect === 'Уклонение +2к6' && dodgeBonusRow.source === 'Боевое Чутьё' && dodgeBonusRow.detail === 'Сила адепта · уровень 2' && initialAutoBonuses.dodgeValue === '11' && initialAutoBonuses.dodgeNote.includes('Боевое Чутьё +2к6'), JSON.stringify(initialAutoBonuses));
   const bonusDefault = await evaluate(`(() => { const panel = document.getElementById('overviewBonuses'); const body = panel?.querySelector('.panel-body'); return { open: panel?.open ?? null, rows: panel?.querySelectorAll('.bonus-row').length || 0, stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesOpen, touched: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesTouched, bodyVisible: Boolean(body?.checkVisibility ? body.checkVisibility() : body?.getClientRects().length) }; })()`);
-  check('Блок «Бонусы и источники» по умолчанию свёрнут и не отодвигает игровой пульт вниз', bonusDefault.open === false && bonusDefault.rows === 2 && bonusDefault.stored === false && bonusDefault.touched === false && bonusDefault.bodyVisible === false, JSON.stringify(bonusDefault));
+  check('Блок «Бонусы и источники» по умолчанию свёрнут и не отодвигает игровой пульт вниз', bonusDefault.open === false && bonusDefault.rows === 5 && bonusDefault.stored === false && bonusDefault.touched === false && bonusDefault.bodyVisible === false, JSON.stringify(bonusDefault));
   await evaluate("document.querySelector('#overviewBonuses > summary')?.click()");
   await sleep(120);
   await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
@@ -432,7 +432,7 @@ async function testFlow() {
     const panel = document.getElementById('overviewBonuses');
     return { open: panel?.open ?? null, panelHeight: Math.round(panel?.getBoundingClientRect().height || 0), stored: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).ui.overviewBonusesOpen, rows: panel?.querySelectorAll('.bonus-row').length || 0 };
   })()`);
-  check('Блок «Бонусы и источники» сворачивается кликом по заголовку, скрывает строки и остаётся свёрнутым после перезагрузки', bonusCollapseBefore.tag === 'DETAILS' && bonusCollapseBefore.summaryTag === 'SUMMARY' && bonusCollapseBefore.open === true && bonusCollapseBefore.bodyHeight > 0 && bonusCollapseBefore.panelHeight > bonusCollapseBefore.bodyHeight && bonusCollapseBefore.toggleOpen !== 'none' && bonusCollapseBefore.toggleClosed === 'none' && bonusCollapsed.open === false && bonusCollapsed.panelHeight < bonusCollapseBefore.panelHeight - 40 && bonusCollapsed.stored === false && bonusCollapsed.toggleOpen === 'none' && bonusCollapsed.toggleClosed !== 'none' && bonusAfterReload.open === false && bonusAfterReload.panelHeight === bonusCollapsed.panelHeight && bonusAfterReload.stored === false && bonusAfterReload.rows === 2, JSON.stringify({ bonusCollapseBefore, bonusCollapsed, bonusAfterReload }));
+  check('Блок «Бонусы и источники» сворачивается кликом по заголовку, скрывает строки и остаётся свёрнутым после перезагрузки', bonusCollapseBefore.tag === 'DETAILS' && bonusCollapseBefore.summaryTag === 'SUMMARY' && bonusCollapseBefore.open === true && bonusCollapseBefore.bodyHeight > 0 && bonusCollapseBefore.panelHeight > bonusCollapseBefore.bodyHeight && bonusCollapseBefore.toggleOpen !== 'none' && bonusCollapseBefore.toggleClosed === 'none' && bonusCollapsed.open === false && bonusCollapsed.panelHeight < bonusCollapseBefore.panelHeight - 40 && bonusCollapsed.stored === false && bonusCollapsed.toggleOpen === 'none' && bonusCollapsed.toggleClosed !== 'none' && bonusAfterReload.open === false && bonusAfterReload.panelHeight === bonusCollapsed.panelHeight && bonusAfterReload.stored === false && bonusAfterReload.rows === 5, JSON.stringify({ bonusCollapseBefore, bonusCollapsed, bonusAfterReload }));
   await evaluate("document.getElementById('overviewBonuses')?.scrollIntoView({ block: 'start' })");
   await sleep(120);
   await screenshot('101-overview-bonuses-collapsed.png');
@@ -1240,7 +1240,7 @@ async function testFlow() {
   check('Счётчики распределения находятся на вкладке «Персонаж» и компактны', compactCounters.count === 6 && compactCounters.fullCards === 0, JSON.stringify(compactCounters));
   check('Компактный счётчик атрибутов показывает 19/24', compactCounters.cards.attributes.used === '19' && compactCounters.cards.attributes.limit === '24' && compactCounters.cards.attributes.cls.includes('is-under'), JSON.stringify(compactCounters.cards.attributes));
   check('Счётчик спец. атрибутов учитывает Магию, Грань и приоритет метатипа', compactCounters.cards.sap.used === '4' && compactCounters.cards.sap.limit === '0' && compactCounters.cards.sap.cls.includes('is-over'), JSON.stringify(compactCounters.cards.sap));
-  check('Счётчики умений и ресурсов ловят перерасход', compactCounters.cards.skills.used === '53' && compactCounters.cards.skills.limit === '36' && compactCounters.cards.skills.cls.includes('is-over') && compactCounters.cards.resources.used === '28050' && compactCounters.cards.resources.limit === '6000' && compactCounters.cards.resources.cls.includes('is-over'), JSON.stringify({ skills: compactCounters.cards.skills, resources: compactCounters.cards.resources }));
+  check('Счётчики умений и ресурсов ловят перерасход', compactCounters.cards.skills.used === '62' && compactCounters.cards.skills.limit === '36' && compactCounters.cards.skills.cls.includes('is-over') && compactCounters.cards.resources.used === '28050' && compactCounters.cards.resources.limit === '6000' && compactCounters.cards.resources.cls.includes('is-over'), JSON.stringify({ skills: compactCounters.cards.skills, resources: compactCounters.cards.resources }));
   check('Счётчик знаний считает отдельный бюджет (Логика + Интуиция) × 2', compactCounters.cards.knowledge?.used === '0' && compactCounters.cards.knowledge?.limit === '14' && compactCounters.cards.knowledge?.cls.includes('is-under'), JSON.stringify(compactCounters.cards.knowledge));
   await evaluate("document.querySelector('.character-counters-panel').scrollIntoView({ block: 'center' })");
   await sleep(250);
@@ -1969,7 +1969,7 @@ async function testFlow() {
         rowHeight: Math.round(rr.height), cardHeight: Math.round(cr.height),
         overflow: card.scrollHeight - card.clientHeight,
         rowInside: rr.bottom <= cr.bottom + 1, fieldsInside: fr.bottom <= cr.bottom + 1,
-        fieldsVisible: shown(fields) && shown(card.querySelector('[data-key="rating"]')) && shown(card.querySelector('.note-input')),
+        fieldsVisible: shown(fields) && (!card.querySelector('[data-key="rating"]') || shown(card.querySelector('[data-key="rating"]'))) && shown(card.querySelector('.note-input')),
       };
     });
     return { count: cards.length, rows };
@@ -2740,11 +2740,11 @@ async function testFlow() {
     const card = [...panel.querySelectorAll('.overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Аптечка');
     return { panel: Boolean(panel), heading: panel?.querySelector('h2')?.textContent.replace(/\\s+/g, ' ').trim() || '', cards: panel?.querySelectorAll('.overview-quick-item').length || 0, action: card?.dataset.action || '', kind: card?.dataset.rollKind || '', pool: card?.dataset.rollPool || '', label: card?.dataset.rollLabel || '', detail: card?.dataset.rollDetail || '', note: card?.dataset.rollNote || '', displayed: card?.querySelector('.overview-quick-pool strong')?.textContent.trim() || '', aria: card?.getAttribute('aria-label') || '' };
   })()`);
-  check('Аптечка вынесена на обзор как бросок по умолчанию: Логика 3 + Первая Помощь 0 − 1 + рейтинг 4 = 6к6', medkitQuick.panel && medkitQuick.heading.startsWith('Предметы под рукой') && medkitQuick.cards === 1 && medkitQuick.action === 'roll-pool' && medkitQuick.kind === 'item' && medkitQuick.pool === '6' && medkitQuick.label === 'Аптечка' && medkitQuick.detail === 'Логика 3 + Первая Помощь 0 − по умолчанию 1 + аптечка 4' && medkitQuick.note.includes('добавляет свой рейтинг к проверке Первой Помощи') && medkitQuick.note.includes('штраф −1 уже учтён') && medkitQuick.displayed === '6к6' && medkitQuick.aria.includes('6к6'), JSON.stringify(medkitQuick));
+  check('Аптечка вынесена на обзор как бросок по умолчанию: Логика 3 + Первая Помощь 0 − 1 + рейтинг 4 + Быстрое Исцеление 2 = 8к6', medkitQuick.panel && medkitQuick.heading.startsWith('Предметы под рукой') && medkitQuick.cards === 1 && medkitQuick.action === 'roll-pool' && medkitQuick.kind === 'item' && medkitQuick.pool === '8' && medkitQuick.label === 'Аптечка' && medkitQuick.detail === 'Логика 3 + Первая Помощь 0 − по умолчанию 1 + аптечка 4' && medkitQuick.note.includes('добавляет свой рейтинг к проверке Первой Помощи') && medkitQuick.note.includes('штраф −1 уже учтён') && medkitQuick.note.includes('Быстрое Исцеление +2') && medkitQuick.displayed === '8к6' && medkitQuick.aria.includes('8к6'), JSON.stringify(medkitQuick));
   await evaluate(`(() => { const card = [...document.querySelectorAll('#overviewQuickItems .overview-quick-item')].find(item => item.querySelector('.overview-quick-main strong')?.textContent.trim() === 'Аптечка'); window.__origRandom = Math.random; Math.random = () => 0.9; card.click(); Math.random = window.__origRandom; })()`);
   await waitFor("!!document.getElementById('diceModalTitle')", 'context dice modal from medkit');
   const medkitQuickRoll = await readDiceContextModal();
-  check('Клик по аптечке сразу бросает 6 кубиков с учтённым штрафом за отсутствие Первой Помощи', medkitQuickRoll.context === 'Аптечка' && medkitQuickRoll.badge === 'Предмет' && medkitQuickRoll.contextKind === 'item' && medkitQuickRoll.pool === '6' && medkitQuickRoll.edge === false && medkitQuickRoll.dice.length === 6 && JSON.stringify(medkitQuickRoll.stats) === JSON.stringify(['6', '0', '6']) && medkitQuickRoll.detail === 'Логика 3 + Первая Помощь 0 − по умолчанию 1 + аптечка 4' && medkitQuickRoll.note.includes('рейтинг к проверке Первой Помощи') && medkitQuickRoll.note.includes('штраф −1 уже учтён'), JSON.stringify(medkitQuickRoll));
+  check('Клик по аптечке сразу бросает 8 кубиков с учтённым штрафом за отсутствие Первой Помощи и бонусом Быстрого Исцеления', medkitQuickRoll.context === 'Аптечка' && medkitQuickRoll.badge === 'Предмет' && medkitQuickRoll.contextKind === 'item' && medkitQuickRoll.pool === '8' && medkitQuickRoll.edge === false && medkitQuickRoll.dice.length === 8 && JSON.stringify(medkitQuickRoll.stats) === JSON.stringify(['8', '0', '8']) && medkitQuickRoll.detail === 'Логика 3 + Первая Помощь 0 − по умолчанию 1 + аптечка 4' && medkitQuickRoll.note.includes('рейтинг к проверке Первой Помощи') && medkitQuickRoll.note.includes('штраф −1 уже учтён'), JSON.stringify(medkitQuickRoll));
   await screenshot('87-overview-quick-medkit.png');
   await click('.dice-modal .modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'medkit quick roll closed');
@@ -3081,7 +3081,7 @@ async function testFlow() {
     return { tabs, firstPage, activeTabs: tabs.filter(tab => tab.selected === 'true').length, summaryRole: summary?.getAttribute('role') || '', summaryLive: summary?.getAttribute('aria-live') || '', lead: document.querySelector('.view-lead')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
   })()`);
   const catalogTab = id => catalogCoverage.tabs.find(tab => tab.id === id);
-  check('Единый «Каталог» включает все пропущенные типы: снаряжение, кибердеки, навыки, группы, моды оружия и брони', catalogCoverage.tabs.length === 14 && ['weapon', 'armor', 'gear', 'cyberdecks', 'augments', 'vehicles', 'spells', 'powers', 'qualities', 'skills', 'skillgroups', 'weaponmods', 'armormods'].every(id => catalogTab(id)) && /112/.test(catalogTab('gear').label) && /9/.test(catalogTab('cyberdecks').label) && /80/.test(catalogTab('skills').label) && /15/.test(catalogTab('skillgroups').label) && /53/.test(catalogTab('weaponmods').label) && /7/.test(catalogTab('armormods').label) && catalogCoverage.lead.includes('снаряжение, кибердеки, навыки, группы и модификации'), JSON.stringify({ tabs: catalogCoverage.tabs, lead: catalogCoverage.lead }));
+  check('Единый «Каталог» включает все пропущенные типы: снаряжение, кибердеки, навыки, группы, моды оружия и брони', catalogCoverage.tabs.length === 14 && ['weapon', 'armor', 'gear', 'cyberdecks', 'augments', 'vehicles', 'spells', 'powers', 'qualities', 'skills', 'skillgroups', 'weaponmods', 'armormods'].every(id => catalogTab(id)) && /113/.test(catalogTab('gear').label) && /9/.test(catalogTab('cyberdecks').label) && /80/.test(catalogTab('skills').label) && /15/.test(catalogTab('skillgroups').label) && /53/.test(catalogTab('weaponmods').label) && /7/.test(catalogTab('armormods').label) && catalogCoverage.lead.includes('снаряжение, кибердеки, навыки, группы и модификации'), JSON.stringify({ tabs: catalogCoverage.tabs, lead: catalogCoverage.lead }));
   check('Вкладки каталога размечены как ARIA tabs, а live-сводка найденного объявляется скринридеру', catalogCoverage.tabs.every(tab => tab.role === 'tab' && (tab.selected === 'true' || tab.selected === 'false')) && catalogCoverage.activeTabs === 1 && catalogCoverage.summaryRole === 'status' && catalogCoverage.summaryLive === 'polite', JSON.stringify({ activeTabs: catalogCoverage.activeTabs, summaryRole: catalogCoverage.summaryRole, summaryLive: catalogCoverage.summaryLive }));
   await click('.lib-tab[data-tab="gear"]');
   await waitFor("document.querySelector('.lib-tab.is-active')?.dataset.tab === 'gear'", 'gear catalog tab');
@@ -3213,6 +3213,501 @@ async function testFlow() {
   await click('.dice-modal .modal-footer [data-action="close-modal"]');
   await waitFor("document.getElementById('modalRoot').childElementCount === 0", 'dice live region modal closed');
   check('Счётчик найденных позиций в пикере и результаты броска размечены как live-регионы', pickerLive.role === 'status' && pickerLive.live === 'polite' && diceLive.role === 'status' && diceLive.live === 'polite' && diceLive.atomic === 'true', JSON.stringify({ pickerLive, diceLive }));
+  await reloadToDemo();
+
+  // --- Ronin bug report: calculations, budgets, import and finalization ---
+  // 1) Specializations count as 1 skill point in priority/Sum-to-Ten, or 7 Karma
+  //    when the player explicitly pays for them. Contacts above the natural
+  //    Charisma pool cost Karma exactly once. A manual journal entry for the
+  //    same contacts must not be subtracted from the plan a second time.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    ch.name = 'Ронин-регресс';
+    ch.metatype = 'meta-human';
+    ch.creation.method = 'sum10';
+    ch.creation.completed = false;
+    ch.creation.type = 'mundane';
+    ch.creation.karmaToNuyen = 0;
+    ch.creation.priorities = { metatype: 'E', attributes: 'B', magic: 'E', skills: 'B', resources: 'A' };
+    ch.attributes = { body: 4, agility: 4, reaction: 4, strength: 4, willpower: 3, logic: 2, intuition: 3, charisma: 4 };
+    ch.attrBonus = { body: 0, agility: 0, reaction: 0, strength: 0, willpower: 0, logic: 0, intuition: 0, charisma: 0 };
+    ch.qualities = [];
+    ch.powers = [];
+    ch.spells = [];
+    ch.skillGroups = [];
+    ch.augments = [];
+    ch.armor = [];
+    ch.edge = 2;
+    const ratings = [6, 5, 5, 4, 4, 3, 2, 1, 1, 1, 1, 0, 0];
+    ch.skills.forEach((skill, index) => {
+      skill.rating = ratings[index] ?? 0;
+      skill.spec = index < 3 ? ['Городская среда', 'Паркур', 'Ножи'][index] : '';
+      skill.specKarma = false;
+    });
+    ch.contacts = [
+      { uid: 'rb-c1', name: 'Контакт Восемь', role: '', connection: 4, loyalty: 4 },
+      { uid: 'rb-c2', name: 'Контакт Пять', role: '', connection: 3, loyalty: 2 },
+      { uid: 'rb-c3', name: 'Контакт Четыре', role: '', connection: 2, loyalty: 2 },
+      { uid: 'rb-c4', name: 'Контакт Три', role: '', connection: 2, loyalty: 1 },
+      { uid: 'rb-c5', name: 'Контакт Два', role: '', connection: 1, loyalty: 1 },
+    ];
+    ch.karmaBase = 25;
+    ch.karmaLog = [{ uid: 'rb-manual-contacts', type: 'spent', amount: 10, note: 'Контакты сверх бесплатных 12', date: '', locked: false }];
+    st.ui.activeTab = 'character';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'ronin regression dossier');
+  const rbSkillBudget = await evaluate(`(() => { const card = document.querySelector('#characterCounters [data-budget="skills"]'); return { used: card?.dataset.budgetUsed || '', limit: card?.dataset.budgetLimit || '', note: card?.querySelector('.compact-budget-note')?.textContent.replace(/\\s+/g, ' ').trim() || '', cls: card?.className || '' }; })()`);
+  check('Sum-to-Ten: специализации входят в бюджет умений и показываются разбивкой 33 + 3 = 36/36', rbSkillBudget.used === '36' && rbSkillBudget.limit === '36' && rbSkillBudget.cls.includes('is-done') && rbSkillBudget.note.includes('рейтинги 33 + специализации 3'), JSON.stringify(rbSkillBudget));
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'ronin regression creation');
+  const rbKarmaPanel = await evaluate(`(() => {
+    const items = [...document.querySelectorAll('.karma-breakdown .karma-item')].map(node => ({ label: node.querySelector('.micro')?.textContent.trim() || '', value: node.querySelector('strong')?.textContent.trim() || '', note: node.querySelector('small')?.textContent.replace(/\\s+/g, ' ').trim() || '' }));
+    return {
+      items,
+      total: document.querySelector('.karma-breakdown .karma-item.is-total strong')?.textContent.trim() || '',
+      extras: document.getElementById('creationKarmaExtras')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      warnings: document.getElementById('creationWarnings')?.textContent.replace(/\\s+/g, ' ').trim() || '',
+      storedBalance: JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.karmaBalance,
+    };
+  })()`);
+  check('Sum-to-Ten: контакты 22/12 вычитают 10 Кармы из плана; ручная запись журнала не вычитается второй раз', rbKarmaPanel.total === '15' && rbKarmaPanel.items.some(item => item.label === 'Контакты сверх пула' && item.value === '−10' && item.note.includes('22 из 12')) && rbKarmaPanel.extras.includes('22 из 12') && rbKarmaPanel.extras.includes('сверх пула — 10') && rbKarmaPanel.storedBalance === 15 && rbKarmaPanel.warnings.includes('максимум 7 за контакт') && rbKarmaPanel.warnings.includes('Контакт Восемь'), JSON.stringify(rbKarmaPanel));
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'ronin regression skills');
+  const rbSpecToggleBefore = await evaluate(`(() => { const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Скрытность'); const cb = row?.querySelector('input[data-key="specKarma"]'); return { exists: Boolean(cb), checked: cb?.checked ?? null, label: row?.querySelector('.spec-payment')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Скрытность'); row?.querySelector('input[data-key="specKarma"]')?.click(); })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.skills.some(skill => skill.name === 'Скрытность' && skill.specKarma === true)", 'spec paid with karma');
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'ronin regression dossier after spec karma');
+  const rbSkillBudgetAfter = await evaluate(`(() => { const card = document.querySelector('#characterCounters [data-budget="skills"]'); return { used: card?.dataset.budgetUsed || '', limit: card?.dataset.budgetLimit || '', note: card?.querySelector('.compact-budget-note')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'ronin regression creation after spec karma');
+  const rbKarmaAfterSpec = await evaluate("document.querySelector('.karma-breakdown .karma-item.is-total strong')?.textContent.trim() || ''");
+  check('Специализацию можно оплатить 7 Кармой: бюджет умений уменьшается на 1 очко, Карма — на 7', rbSpecToggleBefore.exists && rbSpecToggleBefore.checked === false && rbSpecToggleBefore.label.includes('1 очко умений') && rbSkillBudgetAfter.used === '35' && rbSkillBudgetAfter.limit === '36' && rbSkillBudgetAfter.note.includes('ещё 1 за 7 Кармы') && rbKarmaAfterSpec === '8', JSON.stringify({ before: rbSpecToggleBefore, after: rbSkillBudgetAfter, karma: rbKarmaAfterSpec }));
+
+  // 2) Knowledge and contacts use natural attributes; the native-language flag
+  //    makes a language free. An injected auto-bonus to Charisma/Logic proves
+  //    that augmented values do not inflate the free pools.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    ch.creation.method = 'pointbuy';
+    ch.creation.type = 'mundane';
+    ch.creation.completed = false;
+    ch.metatype = 'meta-human';
+    ch.qualities = [];
+    ch.attributes.charisma = 4;
+    ch.attributes.logic = 3;
+    ch.attributes.intuition = 4;
+    ch.attrBonus = { body: 0, agility: 0, reaction: 0, strength: 0, willpower: 0, logic: 0, intuition: 0, charisma: 0 };
+    ch.contacts = [
+      { uid: 'rb-pc1', name: 'Контакт A', role: '', connection: 4, loyalty: 3 },
+      { uid: 'rb-pc2', name: 'Контакт B', role: '', connection: 4, loyalty: 3 },
+      { uid: 'rb-pc3', name: 'Контакт C', role: '', connection: 3, loyalty: 3 },
+    ];
+    ch.knowledge = [
+      { uid: 'rb-k1', name: 'Русский язык', category: 'Язык', attribute: 'intuition', rating: 6, spec: '', note: '' },
+      { uid: 'rb-k2', name: 'Английский язык', category: 'Язык', attribute: 'intuition', rating: 4, spec: '', note: '' },
+    ];
+    st.ui.activeTab = 'knowledge';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Знания и языки'", 'ronin regression knowledge');
+  const rbKnowBefore = await evaluate(`(() => {
+    const boxes = [...document.querySelectorAll('.summary-box')].map(box => ({ label: box.querySelector('.micro')?.textContent.trim() || '', value: box.querySelector('strong')?.textContent.replace(/\\s+/g, ' ').trim() || '' }));
+    const card = [...document.querySelectorAll('.knowledge-card')].find(item => item.querySelector('strong')?.textContent.trim() === 'Русский язык');
+    const cb = card?.querySelector('input[data-key="nativeLanguage"]');
+    return { boxes, hasFlag: Boolean(cb), checked: cb?.checked ?? null, badge: card?.textContent.includes('родной · 0 очков') || false };
+  })()`);
+  check('Знания: обычный язык стоит очки, родной язык ещё не отмечен — 10/14 от природных Логики и Интуиции', rbKnowBefore.hasFlag && rbKnowBefore.checked === false && rbKnowBefore.badge === false && rbKnowBefore.boxes.some(box => box.label === 'Очки знаний и языков' && box.value === '10 / 14'), JSON.stringify(rbKnowBefore));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('.knowledge-card')].find(item => item.querySelector('strong')?.textContent.trim() === 'Русский язык'); card?.querySelector('input[data-key="nativeLanguage"]')?.click(); })()`);
+  await waitFor("[...document.querySelectorAll('.summary-box')].some(box => box.querySelector('.micro')?.textContent.trim() === 'Очки знаний и языков' && box.querySelector('strong')?.textContent.replace(/\\s+/g, ' ').trim() === '4 / 14')", 'native language excluded from knowledge points');
+  const rbKnowAfter = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const card = [...document.querySelectorAll('.knowledge-card')].find(item => item.querySelector('strong')?.textContent.trim() === 'Русский язык'); return { native: c.knowledge.find(entry => entry.name === 'Русский язык')?.nativeLanguage, badge: card?.textContent.includes('родной · 0 очков') || false }; })()`);
+  check('Флажок «Родной язык» исключает рейтинг из knowledgeSpent и показывает «родной · 0 очков»', rbKnowAfter.native === true && rbKnowAfter.badge === true, JSON.stringify(rbKnowAfter));
+  await evaluate(`(() => { window.SR5_AUTO_BONUS_RULES.push({ id: 'rb-test-charisma-logic', source: 'power', names: ['Кинесика'], effects: [{ target: 'attr:charisma', flat: 2 }, { target: 'attr:logic', flat: 2 }] }); return true; })()`);
+  await click('#mainNav [data-nav="overview"]');
+  await waitFor("!!document.querySelector('.hero h1')", 'ronin regression overview with injected charisma logic bonus');
+  const rbNaturalProof = await evaluate(`(() => ({ charisma: document.querySelector('.overview-attribute-item[data-roll-label="Харизма"]')?.dataset.rollPool || '', logic: document.querySelector('.overview-attribute-item[data-roll-label="Логика"]')?.dataset.rollPool || '' }))()`);
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание: Покупка за Очки'", 'ronin regression pointbuy creation');
+  const rbPointbuyContacts = await evaluate(`(() => { const line = document.querySelector('.point-buy-line[data-pointbuy-line="contacts"]'); return { detail: line?.querySelector('.point-buy-line-copy small')?.textContent.replace(/\\s+/g, ' ').trim() || '', cost: line?.dataset.pointbuyCost || '' }; })()`);
+  await click('#mainNav [data-nav="knowledge"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Знания и языки'", 'ronin regression knowledge after auto bonus');
+  const rbKnowWithBonus = await evaluate(`(() => ({ boxes: [...document.querySelectorAll('.summary-box')].map(box => ({ label: box.querySelector('.micro')?.textContent.trim() || '', value: box.querySelector('strong')?.textContent.replace(/\\s+/g, ' ').trim() || '' })) }))()`);
+  const rbKnowBudgetAfterBonus = rbKnowWithBonus.boxes.find(box => box.label === 'Очки знаний и языков')?.value || '';
+  check('Автобонусы к Харизме и Логике не увеличивают бесплатные пулы: контакты 20 из 12 (8 Кармы), знания 4 / 14', rbNaturalProof.charisma === '6' && rbNaturalProof.logic === '5' && rbPointbuyContacts.detail === '20 из 12 бесплатных' && rbPointbuyContacts.cost === '8' && rbKnowBudgetAfterBonus === '4 / 14', JSON.stringify({ proof: rbNaturalProof, contacts: rbPointbuyContacts, knowledge: rbKnowBudgetAfterBonus }));
+
+  // 3) Social Limit floors Essence: 0.1 -> 0, 2.9 -> 2, 5.9 -> 5.
+  await reloadToDemo();
+  const rbSocialResults = [];
+  for (const scenario of [
+    { usedEssence: 5.9, willpower: 4, expected: 4 },
+    { usedEssence: 3.1, willpower: 5, expected: 5 },
+    { usedEssence: 0.1, willpower: 5, expected: 6 },
+    { usedEssence: 5.9, willpower: 3, expected: 5, armor: [{ uid: 'rb-social-coat', name: 'Пальто Аргентум', kind: 'armor', rating: 12, ratingLabel: '12/+4', qty: 1, equipped: true, mods: [], wireless: true, cost: 0, costKnown: false, stats: [] }] },
+  ]) {
+    await evaluate(`(() => {
+      const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+      const ch = st.character;
+      ch.attributes.charisma = 4;
+      ch.attributes.willpower = ${scenario.willpower};
+      ch.attrBonus = { body: 0, agility: 0, reaction: 0, strength: 0, willpower: 0, logic: 0, intuition: 0, charisma: 0 };
+      ch.adjustments.socialLimit = 0;
+      ch.powers = [];
+      ch.qualities = [];
+      ch.armor = ${JSON.stringify(scenario.armor || [])};
+      ch.augments = [{ uid: 'rb-essence-test', name: 'Тест Сущности', kind: 'cyberware', unitEssence: ${scenario.usedEssence}, unitCost: 0, essenceKnown: true, costKnown: false, rating: null, ratingMax: 1, isRated: false, grade: 'standard', qty: 1, addons: [], wireless: true, summary: '', note: '' }];
+      st.ui.activeTab = 'overview';
+      localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+      return true;
+    })()`);
+    await send('Page.reload');
+    await waitFor("!!document.querySelector('.hero h1')", 'ronin regression social limit');
+    const rbSocialValue = await evaluate(`(() => { const card = [...document.querySelectorAll('.limit-card')].find(node => node.querySelector('.limit-label')?.textContent.trim() === 'Социальный'); return { value: card?.querySelector('.limit-value')?.textContent.trim() || '', coatBonus: [...document.querySelectorAll('#overviewBonuses .bonus-row')].some(row => row.dataset.bonusTarget === 'socialLimit' && row.querySelector('.bonus-source-name')?.textContent.trim() === 'Пальто Аргентум' && row.dataset.bonusValue === '1') }; })()`);
+    rbSocialResults.push({ usedEssence: scenario.usedEssence, willpower: scenario.willpower, expected: scenario.expected, actual: Number(rbSocialValue.value), coatBonus: rbSocialValue.coatBonus });
+  }
+  check('Социальный предел округляет Сущность вниз до целого: 0,1→0 (предел 4), 2,9→2 (предел 5), 5,9→5 (предел 6); пальто «Аргентум» добавляет +1 (4 → 5)', rbSocialResults.every(item => item.actual === item.expected) && rbSocialResults[3].coatBonus === true, JSON.stringify(rbSocialResults));
+
+  // 4) lifestyleUpgrades round-trip: UI writes string ids, reload must not
+  //    fall back to the demo. Legacy objects {id} are accepted and normalized.
+  await reloadToDemo();
+  await click('#mainNav [data-nav="character"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Досье'", 'ronin regression character for lifestyle');
+  await setValue('[data-bind="name"]', 'Тест Улучшений', 'input');
+  await sleep(120);
+  await click('#mainNav [data-nav="lifestyle"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Уровень жизни'", 'ronin regression lifestyle');
+  await click('.lifestyle-upgrade [data-action="toggle-lifestyle-upgrade"]');
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.lifestyleUpgrades.length === 1", 'lifestyle upgrade added');
+  const rbLifestyleId = await evaluate("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.lifestyleUpgrades[0]");
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Уровень жизни'", 'ronin regression lifestyle after reload');
+  const rbLifestyleReload = await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); const c = st.character; return { name: c.name, upgrades: c.lifestyleUpgrades, firstType: typeof c.lifestyleUpgrades[0], selected: document.querySelectorAll('.lifestyle-upgrade.is-selected').length }; })()`);
+  check('Непустой lifestyleUpgrades переживает перезагрузку: лист не падает в демо, id сохраняются строками', rbLifestyleReload.name === 'Тест Улучшений' && rbLifestyleReload.firstType === 'string' && rbLifestyleReload.upgrades.length === 1 && rbLifestyleReload.upgrades[0] === rbLifestyleId && rbLifestyleReload.selected >= 1, JSON.stringify(rbLifestyleReload));
+  await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); st.character.name = 'Тест Объектов'; st.character.lifestyleUpgrades = [{ id: ${JSON.stringify(rbLifestyleId)} }]; localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st)); return true; })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Уровень жизни'", 'ronin regression lifestyle legacy objects');
+  const rbLifestyleLegacy = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; return { name: c.name, upgrades: c.lifestyleUpgrades, firstType: typeof c.lifestyleUpgrades[0] }; })()`);
+  check('Старый формат lifestyleUpgrades с объектами {id} принимается и приводится к массиву строк', rbLifestyleLegacy.name === 'Тест Объектов' && rbLifestyleLegacy.firstType === 'string' && rbLifestyleLegacy.upgrades[0] === rbLifestyleId, JSON.stringify(rbLifestyleLegacy));
+
+  // 5) Skill group import creates missing members with rating 0 and groupUid.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    const group = SR_DATA.skillGroups.find(item => item.name === 'Огнестрельное оружие');
+    ch.skillGroups = [{ ...group, uid: 'rb-group-test', rating: 5, note: '' }];
+    ch.skills = ch.skills.filter(skill => !['Автоматы', 'Длинноствольное Оружие', 'Пистолеты'].includes(skill.name));
+    st.ui.activeTab = 'skills';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'ronin regression skill group import');
+  const rbGroupImport = await evaluate(`(() => {
+    const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character;
+    const group = c.skillGroups.find(item => item.uid === 'rb-group-test');
+    const members = c.skills.filter(skill => ['Автоматы', 'Длинноствольное Оружие', 'Пистолеты'].includes(skill.name));
+    const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Автоматы');
+    return { groupRating: group?.rating, names: members.map(skill => skill.name).sort(), ratings: members.map(skill => skill.rating), groupUids: members.map(skill => skill.groupUid), count: members.length, pool: row?.querySelector('.skill-pool strong')?.textContent.trim() || '' };
+  })()`);
+  check('Импорт группы «Огнестрельное оружие» создаёт недостающих участников с рейтингом 0 и groupUid, рейтинг группы 5 работает', rbGroupImport.count === 3 && rbGroupImport.groupRating === 5 && rbGroupImport.names.join(',') === ['Автоматы', 'Длинноствольное Оружие', 'Пистолеты'].join(',') && rbGroupImport.ratings.every(value => value === 0) && rbGroupImport.groupUids.every(value => value === 'rb-group-test') && rbGroupImport.pool === '10', JSON.stringify(rbGroupImport));
+
+  // 6) Finalization keeps manual karma log entries and recalculates karmaBase
+  //    so the current balance equals the creation plan's starting Karma.
+  await reloadToDemo();
+  await click('.sidebar-actions [data-action="new-character"]');
+  await waitFor("!!document.getElementById('newCharTitle')", 'ronin regression new sheet for finish');
+  await click('[data-action="new-example"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'ronin regression priority example');
+  await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); st.character.karmaBase = 100; st.character.karmaLog = []; localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st)); return true; })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'ronin regression priority example reload');
+  await click('#mainNav [data-nav="journal"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Журнал Кармы и развития'", 'ronin regression journal for manual entry');
+  await setValue('#karmaLogType', 'spent', 'change');
+  await setValue('#karmaLogAmount', '10', 'input');
+  await setValue('#karmaLogNote', 'Ручная запись до финала', 'input');
+  await click('[data-action="add-karma-log"]');
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.karmaLog.some(entry => entry.note === 'Ручная запись до финала')", 'manual karma entry before finalization');
+  await click('#mainNav [data-nav="creation"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Создание по приоритетам'", 'ronin regression creation before finish');
+  const rbStartKarma = await evaluate("Number((document.querySelector('#creationFinishPanel .summary-box strong')?.textContent || '').replace(/[^0-9]/g, ''))");
+  await click('[data-action="finish-creation"]');
+  await waitFor("!!document.getElementById('finishCreationTitle')", 'ronin regression finish modal');
+  await click('[data-action="confirm-finish-creation"]');
+  await waitFor("!!document.querySelector('.hero h1') && document.body.classList.contains('is-play-mode')", 'ronin regression finish applied');
+  const rbFinish = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const log = c.karmaLog || []; const spent = log.filter(entry => entry.type === 'spent').reduce((sum, entry) => sum + entry.amount, 0); const earned = log.filter(entry => entry.type !== 'spent').reduce((sum, entry) => sum + entry.amount, 0); return { base: c.karmaBase, current: c.karmaBalance, spent, earned, logLength: log.length, manual: log.some(entry => entry.note === 'Ручная запись до финала'), completed: c.creation.completed }; })()`);
+  check('Завершение создания сохраняет ручные записи журнала и пересчитывает karmaBase так, что текущая Карма равна плану', rbFinish.completed && rbFinish.manual && rbFinish.current === rbStartKarma && rbFinish.base === rbStartKarma + rbFinish.spent - rbFinish.earned, JSON.stringify({ start: rbStartKarma, after: rbFinish }));
+
+  await reloadToDemo();
+
+  // --- Ronin bug report: grades, armor, conditional bonuses, conflicts, catalog ---
+  // 7) Grades: alpha x1.2 +2 Availability, beta x1.5 +4, delta x2.5 +8,
+  //    used x0.75 / Essence x1.25 / Availability -4. Beta/delta and final
+  //    Availability above 12 warn during creation; GM approval silences it.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    ch.creation.method = 'priority';
+    ch.creation.completed = false;
+    ch.augments = [{
+      uid: 'rb2-grade-test', name: 'Тестовый имплант', kind: 'cyberware', group: 'Тест',
+      unitCost: 50000, unitEssence: 1, costKnown: true, essenceKnown: true,
+      rating: null, ratingMax: 1, isRated: false, grade: 'standard', qty: 1,
+      addons: [], wireless: true, avail: '12', availBase: '12', availPerLevel: null, availSuffix: '',
+      capacity: '—', capacityBase: '—', capacityPerLevel: null, ratingTiers: [],
+      summary: '', note: '', essenceLabel: '1', costLabel: '50 000 ¥',
+    }];
+    st.ui.activeTab = 'augments';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'ronin regression augments for grades');
+  const rb2GradeInitial = await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); const select = card?.querySelector('select[data-key="grade"]'); return { options: select ? [...select.options].map(option => option.value) : [], chips: card?.querySelector('.stat-chips')?.textContent.replace(/\\s+/g, ' ').trim() || '', note: [...(card?.querySelectorAll('.save-note') || [])].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') }; })()`);
+  check('В карточке импланта пять сортов, включая Б/у; стандарт показывает 50 000 ¥ и Доступность 12', JSON.stringify(rb2GradeInitial.options) === JSON.stringify(['standard', 'alpha', 'beta', 'delta', 'used']) && rb2GradeInitial.chips.includes('50 000 ¥') && rb2GradeInitial.chips.includes('Доступность') && rb2GradeInitial.chips.includes('12') && rb2GradeInitial.note.includes('цена ×1'), JSON.stringify(rb2GradeInitial));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); const select = card?.querySelector('select[data-key="grade"]'); if (select) { select.value = 'alpha'; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments[0].grade === 'alpha'", 'alpha grade applied');
+  const rb2Alpha = await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); return { chips: card?.querySelector('.stat-chips')?.textContent.replace(/\\s+/g, ' ').trim() || '', note: [...(card?.querySelectorAll('.save-note') || [])].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | '), warning: document.querySelector('#mainContent .warning-box')?.textContent.replace(/\\s+/g, ' ').trim() || '', gm: Boolean(card?.querySelector('.gm-approval-toggle input')) }; })()`);
+  check('Альфа: 50 000 ¥ → 60 000 ¥, Доступность 12 → 14, есть предупреждение о превышении 12 и переключатель разрешения МИ', rb2Alpha.chips.includes('60 000 ¥') && rb2Alpha.chips.includes('14') && rb2Alpha.note.includes('Доступность +2 (12 → 14)') && rb2Alpha.warning.includes('Доступность 14 выше 12') && rb2Alpha.gm, JSON.stringify(rb2Alpha));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); const select = card?.querySelector('select[data-key="grade"]'); if (select) { select.value = 'beta'; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments[0].grade === 'beta'", 'beta grade applied');
+  const rb2Beta = await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); return { chips: card?.querySelector('.stat-chips')?.textContent.replace(/\\s+/g, ' ').trim() || '', warning: document.querySelector('#mainContent .warning-box')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  check('Бета: 75 000 ¥, Доступность 16; при создании предупреждает о недоступном сорте и превышении 12', rb2Beta.chips.includes('75 000 ¥') && rb2Beta.chips.includes('16') && rb2Beta.warning.includes('сорт «Бета» недоступен при создании') && rb2Beta.warning.includes('Доступность 16 выше 12'), JSON.stringify(rb2Beta));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); card?.querySelector('.gm-approval-toggle input')?.click(); })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments[0].gmApproved === true", 'GM approval applied');
+  const rb2Approved = await evaluate(`(() => ({ warning: document.querySelector('#mainContent .warning-box')?.textContent.replace(/\\s+/g, ' ').trim() || '', count: document.querySelectorAll('#mainContent .warning-box').length }))()`);
+  check('Разрешение МИ / Restricted Gear снимает замечания к сорту и Доступности', !rb2Approved.warning.includes('недоступен при создании') && !rb2Approved.warning.includes('выше 12'), JSON.stringify(rb2Approved));
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); const select = card?.querySelector('select[data-key="grade"]'); if (select) { select.value = 'used'; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments[0].grade === 'used'", 'used grade applied');
+  const rb2Used = await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тестовый имплант'); return { chips: card?.querySelector('.stat-chips')?.textContent.replace(/\\s+/g, ' ').trim() || '', note: [...(card?.querySelectorAll('.save-note') || [])].map(node => node.textContent.replace(/\\s+/g, ' ').trim()).join(' | ') }; })()`);
+  check('Б/у: 37 500 ¥ (×0,75), Сущность 1,25, Доступность 8 (12 − 4)', rb2Used.chips.includes('37 500 ¥') && rb2Used.chips.includes('1,25') && rb2Used.chips.includes('8') && rb2Used.note.includes('Доступность −4 (12 → 8)'), JSON.stringify(rb2Used));
+
+  // 8) Armor accessories vs Strength: RAW applies the full bonus and a penalty
+  //    to Agility/Reaction for every 2 full points over Strength; the cap mode
+  //    is the old conservative behavior. The coat's +4 stack is separate and
+  //    can be included in the accessory pool explicitly.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    ch.conditions = { physical: 0, stun: 0, overflow: 0 };
+    ch.adjustments.armor = 0;
+    ch.armor = [
+      { uid: 'rb2-coat', catalogId: 'rg-armor-053', name: 'Пальто Аргентум', kind: 'armor', group: 'Модная Бронеодежда', rating: 12, ratingLabel: '12/+4', stats: [{ label: 'Рейтинг брони', value: '12/+4' }], cost: 3600, costKnown: true, qty: 1, equipped: true, mods: [{ uid: 'rb2-mod-chem', name: 'Химзащита', rating: 3, capacity: 3, cost: 750, summary: '', ratingBased: true }], wireless: true, note: '' },
+      { uid: 'rb2-helmet', name: 'Шлем', kind: 'armor', group: 'Аксессуар', rating: 0, ratingLabel: '+2', stats: [], cost: 100, costKnown: true, qty: 1, equipped: true, mods: [], wireless: true, note: '' },
+      { uid: 'rb2-mask', name: 'Баллистическая маска', kind: 'armor', group: 'Аксессуар', rating: 0, ratingLabel: '+2', stats: [], cost: 100, costKnown: true, qty: 1, equipped: true, mods: [], wireless: true, note: '' },
+    ];
+    st.ui.activeTab = 'gear';
+    st.ui.gearTab = 'all';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'ronin regression gear for armor');
+  const readGearArmor = async () => evaluate(`(() => { const box = [...document.querySelectorAll('.summary-box')].find(item => item.querySelector('.micro')?.textContent.trim() === 'Броня сейчас'); return { text: box?.querySelector('strong')?.textContent.replace(/\\s+/g, ' ').trim() || '', mode: document.querySelector('select[data-bind="armorStrengthMode"]')?.value || '', stack: document.querySelector('[data-item-uid="rb2-coat"] input[data-key="stackBonus"]')?.checked ?? null }; })()`);
+  const readOverviewArmor = async () => {
+    await click('#mainNav [data-nav="overview"]');
+    await waitFor("!!document.querySelector('.hero h1')", 'overview for armor regression');
+    return evaluate(`(() => {
+      const tile = label => [...document.querySelectorAll('.stat-tile')].find(item => item.querySelector('.stat-label')?.textContent.trim() === label)?.querySelector('.stat-value')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+      const attr = label => document.querySelector('.overview-attribute-item[data-roll-label="' + label + '"]')?.dataset.rollPool || '';
+      const limit = label => [...document.querySelectorAll('.limit-card')].find(item => item.querySelector('.limit-label')?.textContent.trim() === label)?.querySelector('.limit-value')?.textContent.trim() || '';
+      return { agility: attr('Ловкость'), reaction: attr('Реакция'), initiative: tile('Инициатива'), dodge: tile('Уклонение'), physicalLimit: limit('Физический'), armorWarning: document.querySelector('#mainContent .warning-box')?.textContent.replace(/\\s+/g, ' ').trim() || '', manualOnly: document.getElementById('overviewManualOnly')?.textContent.replace(/\\s+/g, ' ').trim() || '' };
+    })()`);
+  };
+  const rb2ArmorInitial = await readGearArmor();
+  const rb2ArmorInitialOverview = await readOverviewArmor();
+  check('RAW, стек пальто: броня 20 без штрафа; +4 пальто не входит в пул Силы, а +2 шлема и +2 маски дают лишь 4 аксессуара', rb2ArmorInitial.mode === 'raw' && rb2ArmorInitial.stack === true && rb2ArmorInitial.text.startsWith('20') && rb2ArmorInitialOverview.agility === '5' && rb2ArmorInitialOverview.reaction === '5' && rb2ArmorInitialOverview.dodge === '11' && rb2ArmorInitialOverview.physicalLimit === '5' && rb2ArmorInitialOverview.armorWarning === '', JSON.stringify({ gear: rb2ArmorInitial, overview: rb2ArmorInitialOverview }));
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for armor stack toggle');
+  await evaluate(`(() => { document.querySelector('[data-item-uid="rb2-coat"] input[data-key="stackBonus"]')?.click(); })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.armor.find(entry => entry.uid === 'rb2-coat')?.stackBonus === false", 'coat stack disabled');
+  const rb2ArmorRaw = await readGearArmor();
+  const rb2ArmorRawOverview = await readOverviewArmor();
+  check('RAW без стека: +8 аксессуаров при Силе 3 дают штраф −2 к Ловкости и Реакции; броня 20, уклонение 9, инициатива 7, физический предел 4', rb2ArmorRaw.text.startsWith('20') && rb2ArmorRawOverview.agility === '3' && rb2ArmorRawOverview.reaction === '3' && rb2ArmorRawOverview.dodge === '9' && rb2ArmorRawOverview.initiative === '7 + 1к6' && rb2ArmorRawOverview.physicalLimit === '4' && rb2ArmorRawOverview.armorWarning.includes('Бонус аксессуаров брони 8 превышает Силу 3') && rb2ArmorRawOverview.armorWarning.includes('−2 к Ловкости и Реакции'), JSON.stringify({ gear: rb2ArmorRaw, overview: rb2ArmorRawOverview }));
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for armor cap mode');
+  await setValue('select[data-bind="armorStrengthMode"]', 'cap', 'change');
+  await sleep(140);
+  const rb2ArmorCap = await readGearArmor();
+  const rb2ArmorCapOverview = await readOverviewArmor();
+  check('Режим «кап»: аксессуары 8 ограничены Силой 3 → броня 15 и никакого штрафа (Ловкость 5, Реакция 5, уклонение 11)', rb2ArmorCap.mode === 'cap' && rb2ArmorCap.text.startsWith('15') && rb2ArmorCapOverview.agility === '5' && rb2ArmorCapOverview.reaction === '5' && rb2ArmorCapOverview.dodge === '11' && rb2ArmorCapOverview.physicalLimit === '5' && rb2ArmorCapOverview.armorWarning === '', JSON.stringify({ gear: rb2ArmorCap, overview: rb2ArmorCapOverview }));
+  check('Панель «Бонусы, не учтённые автоматически» перечисляет броня-мод «Химзащита» с эффектом и местом применения', rb2ArmorCapOverview.manualOnly.includes('Химзащита') && rb2ArmorCapOverview.manualOnly.includes('Сопротивление токсинам'), rb2ArmorCapOverview.manualOnly);
+
+  // 9) Auto bonuses: Synch and Tetrachromacy are conditional and off by default;
+  //    Reflex Recorder uses a chosen skill; Smartlink adds +2 only to a smartgun
+  //    while wireless is on.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    const addAug = (id, uid) => {
+      const item = SR_DATA.augments.find(entry => entry.id === id);
+      ch.augments.push({ ...item, uid, catalogId: id, rating: item.rating || null, ratingMax: item.ratingMax || 1, isRated: Boolean(item.isRated), unitEssence: item.essence ?? 0, unitCost: item.cost ?? 0, essenceKnown: item.essence !== null && item.essence !== undefined, costKnown: item.cost !== null && item.cost !== undefined, grade: 'standard', qty: 1, addons: [], wireless: true, note: '' });
+    };
+    addAug('cf-aug-466', 'rb2-synch');
+    addAug('cf-aug-469', 'rb2-tetra');
+    addAug('cf-aug-287', 'rb2-reflex');
+    const weapon = SR_DATA.weapons.find(item => item.name === 'Арес Хищник V');
+    ch.weapons = [
+      { ...weapon, uid: 'rb2-smartgun', catalogId: weapon.id, costKnown: true, qty: 1, note: '', wireless: true, mods: [{ uid: 'rb2-smartmod', modId: 'rg-mod-042', name: 'Смартган, внешний', cost: 200, costLabel: '200 ¥', avail: '4Л', note: '', summary: '' }] },
+      { ...weapon, uid: 'rb2-plaingun', catalogId: weapon.id, costKnown: true, qty: 1, note: '', wireless: true, mods: [] },
+    ];
+    st.ui.activeTab = 'augments';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'ronin regression augments for conditional bonuses');
+  const rb2ConditionalBefore = await evaluate(`(() => {
+    const card = title => [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === title);
+    const synch = card('Синхронизиция');
+    const tetra = card('Тетрахромность');
+    const reflex = card('Регистратор рефлексов (Умение)');
+    const checkbox = (node, key) => node?.querySelector('input[data-key="' + key + '"]');
+    return {
+      synch: { exists: Boolean(synch), checked: checkbox(synch, 'sceneActive')?.checked ?? null, chips: synch?.querySelectorAll('.auto-bonus-chip').length ?? -1, label: synch?.querySelector('.auto-bonus-condition')?.textContent.replace(/\\s+/g, ' ').trim() || '' },
+      tetra: { exists: Boolean(tetra), checked: checkbox(tetra, 'sceneActive')?.checked ?? null, chips: tetra?.querySelectorAll('.auto-bonus-chip').length ?? -1, label: tetra?.querySelector('.auto-bonus-condition')?.textContent.replace(/\\s+/g, ' ').trim() || '' },
+      reflex: { exists: Boolean(reflex), target: reflex?.querySelector('select[data-key="target"]')?.value ?? null, options: reflex ? [...reflex.querySelectorAll('select[data-key="target"] option')].map(option => option.value) : [], chips: reflex?.querySelectorAll('.auto-bonus-chip').length ?? -1 },
+    };
+  })()`);
+  check('Synch и Тетрахромность по умолчанию выключены (тумблеры «После первого действия» и «Обычный свет»); у Регистратора рефлексов есть выбор навыка', rb2ConditionalBefore.synch.exists && rb2ConditionalBefore.synch.checked === false && rb2ConditionalBefore.synch.chips === 0 && rb2ConditionalBefore.synch.label.includes('После первого действия') && rb2ConditionalBefore.tetra.exists && rb2ConditionalBefore.tetra.checked === false && rb2ConditionalBefore.tetra.chips === 0 && rb2ConditionalBefore.tetra.label.includes('Обычный свет') && rb2ConditionalBefore.reflex.exists && rb2ConditionalBefore.reflex.target === '' && rb2ConditionalBefore.reflex.chips === 0 && rb2ConditionalBefore.reflex.options.includes('skill:Клинки'), JSON.stringify(rb2ConditionalBefore));
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills before conditional bonuses');
+  const readSkillPool = async name => evaluate(`(() => { const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === ${JSON.stringify(name)}); return { pool: row?.querySelector('.skill-pool strong')?.textContent.trim() || '', note: row?.querySelector('.skill-default-note.is-bonus')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  const rb2Perception0 = await readSkillPool('Проницательность');
+  const rb2Blades0 = await readSkillPool('Клинки');
+  await click('#mainNav [data-nav="augments"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments for Synch toggle');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Синхронизиция'); card?.querySelector('input[data-key="sceneActive"]')?.click(); })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments.some(entry => entry.uid === 'rb2-synch' && entry.sceneActive === true)", 'Synch scene condition enabled');
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills after Synch');
+  const rb2PerceptionSynch = await readSkillPool('Проницательность');
+  await click('#mainNav [data-nav="augments"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments for Tetrachromacy toggle');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Тетрахромность'); card?.querySelector('input[data-key="sceneActive"]')?.click(); })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments.some(entry => entry.uid === 'rb2-tetra' && entry.sceneActive === true)", 'Tetrachromacy scene condition enabled');
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills after Tetrachromacy');
+  const rb2PerceptionTetra = await readSkillPool('Проницательность');
+  await click('#mainNav [data-nav="augments"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments for Reflex Recorder target');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Регистратор рефлексов (Умение)'); const select = card?.querySelector('select[data-key="target"]'); if (select) { select.value = 'skill:Клинки'; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments.some(entry => entry.uid === 'rb2-reflex' && entry.target === 'skill:Клинки')", 'Reflex Recorder target chosen');
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills after Reflex Recorder');
+  const rb2BladesReflex = await readSkillPool('Клинки');
+  check('Synch и Тетрахромность включаются только тумблерами: Проницательность 9 → 10 → 13; Регистратор рефлексов даёт Клинкам +1 (10 → 11)', rb2Perception0.pool === '9' && rb2PerceptionSynch.pool === '10' && rb2PerceptionSynch.note.includes('Синхронизиция +1') && rb2PerceptionTetra.pool === '13' && rb2PerceptionTetra.note.includes('Тетрахромность +3') && rb2Blades0.pool === '10' && rb2BladesReflex.pool === '11' && rb2BladesReflex.note.includes('Регистратор рефлексов +1'), JSON.stringify({ p0: rb2Perception0, synch: rb2PerceptionSynch, tetra: rb2PerceptionTetra, blades0: rb2Blades0, blades: rb2BladesReflex }));
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for smartlink smartgun pool');
+  await sleep(120);
+  const rb2SmartgunPools = await evaluate(`(() => { const card = uid => document.querySelector('[data-item-uid="' + uid + '"]'); const pool = uid => card(uid)?.querySelector('.weapon-pool-row strong')?.textContent.trim() || ''; const note = uid => card(uid)?.querySelector('.weapon-smartlink-note')?.textContent.replace(/\\s+/g, ' ').trim() || ''; return { smart: pool('rb2-smartgun'), plain: pool('rb2-plaingun'), smartNote: note('rb2-smartgun'), plainNote: note('rb2-plaingun') }; })()`);
+  await click('#mainNav [data-nav="augments"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments for smartlink wireless off');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Смартлинк'); card?.querySelector('[data-action="toggle-wireless"]')?.click(); })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments.some(entry => entry.name === 'Смартлинк' && entry.wireless === false)", 'Smartlink wireless off');
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear after smartlink offline');
+  const rb2SmartgunOffline = await evaluate(`(() => { const card = uid => document.querySelector('[data-item-uid="' + uid + '"]'); const pool = uid => card(uid)?.querySelector('.weapon-pool-row strong')?.textContent.trim() || ''; const note = uid => card(uid)?.querySelector('.weapon-smartlink-note')?.textContent.replace(/\\s+/g, ' ').trim() || ''; return { smart: pool('rb2-smartgun'), plain: pool('rb2-plaingun'), smartNote: note('rb2-smartgun') }; })()`);
+  check('Смартлинк даёт +2 кубика и +2 Точности (5→7) только смартгану и только по беспроводной связи: 9/9 → 11/9 → офлайн 9/9', rb2SmartgunPools.smart === '11к6' && rb2SmartgunPools.plain === '9к6' && rb2SmartgunPools.smartNote.includes('+2к6 к атаке') && rb2SmartgunPools.smartNote.includes('Точность 7 (база 5 + 2)') && rb2SmartgunPools.plainNote === '' && rb2SmartgunOffline.smart === '9к6' && rb2SmartgunOffline.plain === '9к6' && rb2SmartgunOffline.smartNote === '', JSON.stringify({ online: rb2SmartgunPools, offline: rb2SmartgunOffline }));
+  await click('#mainNav [data-nav="augments"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Импланты и препараты'", 'augments for Reflex Recorder note migration');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Регистратор рефлексов (Умение)'); const select = card?.querySelector('select[data-key="target"]'); if (select) { select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments.some(entry => entry.uid === 'rb2-reflex' && entry.target === '')", 'Reflex Recorder target cleared');
+  await evaluate(`(() => { const card = [...document.querySelectorAll('#mainContent .item-card')].find(item => item.querySelector('.item-title')?.textContent.trim() === 'Регистратор рефлексов (Умение)'); const note = card?.querySelector('textarea[data-key="note"]'); if (note) { note.value = 'Настроен на Клинки: +1 кубик к проверкам Клинков.'; note.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+  await waitFor("JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character.augments.some(entry => entry.uid === 'rb2-reflex' && String(entry.note || '').includes('Настроен на Клинки'))", 'Reflex Recorder note set');
+  await send('Page.reload');
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('#mainNav')", 'reload after Reflex Recorder note migration');
+  const rb2ReloadInfo = await evaluate(`(() => { const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')); const reflex = st.character.augments.find(entry => entry.uid === 'rb2-reflex'); return { title: document.querySelector('.view-title')?.textContent.trim() || '', target: reflex?.target || '', note: reflex?.note || '', view: st.ui.activeTab || '' }; })()`);
+  await click('#mainNav [data-nav="skills"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Навыки'", 'skills after Reflex Recorder note migration');
+  const rb2InferredReflex = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const reflex = c.augments.find(entry => entry.uid === 'rb2-reflex'); const row = [...document.querySelectorAll('#skillsBody tr.skill-row')].find(item => item.querySelector('.skill-name strong')?.textContent.trim() === 'Клинки'); return { target: reflex?.target || '', note: reflex?.note || '', pool: row?.querySelector('.skill-pool strong')?.textContent.trim() || '' }; })()`);
+  check('Если цель Регистратора рефлексов указана только в старой заметке, импорт сам выбирает навык «Клинки» и даёт +1 кубик', rb2InferredReflex.target === 'skill:Клинки' && rb2InferredReflex.note.includes('Настроен на Клинки') && rb2InferredReflex.pool === '11', JSON.stringify({ reload: rb2ReloadInfo, result: rb2InferredReflex }));
+
+  // 10) Qualities with direct mechanics: Toughness +1 soak, High Pain Tolerance
+  //     ignores boxes, Ambidextrous and Pain Editor land in the manual panel.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    const quality = (name, uid, rating = 1) => { const item = SR_DATA.qualities.find(entry => entry.name === name); return { ...item, uid, catalogId: item.id, rating }; };
+    const pain = SR_DATA.augments.find(entry => entry.name === 'Редактор боли');
+    ch.qualities = [quality('Стойкость', 'rb2-q-tough'), quality('Высокая Болевая Устойчивость', 'rb2-q-hpt'), quality('Амбидекстр', 'rb2-q-amb')];
+    ch.augments.push({ ...pain, uid: 'rb2-pain', catalogId: pain.id, rating: null, ratingMax: 1, isRated: false, unitEssence: pain.essence, unitCost: pain.cost, essenceKnown: pain.essence !== null, costKnown: pain.cost !== null, grade: 'standard', qty: 1, addons: [], wireless: true, note: '' });
+    ch.conditions = { physical: 3, stun: 0, overflow: 0 };
+    ch.armor = [];
+    st.ui.activeTab = 'overview';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview for quality bonuses');
+  const rb2Qualities = await evaluate(`(() => {
+    const tile = label => [...document.querySelectorAll('.stat-tile')].find(item => item.querySelector('.stat-label')?.textContent.trim() === label)?.querySelector('.stat-value')?.textContent.replace(/\\s+/g, ' ').trim() || '';
+    const rows = [...document.querySelectorAll('#overviewBonuses .bonus-row')].map(row => ({ target: row.dataset.bonusTarget || '', source: row.querySelector('.bonus-source-name')?.textContent.trim() || '', value: row.dataset.bonusValue || '', kind: row.dataset.bonusKind || '' }));
+    return { soak: tile('Сопротивление урону'), rows, manual: document.getElementById('overviewManualOnly')?.textContent.replace(/\\s+/g, ' ').trim() || '', wound: [...document.querySelectorAll('.derived-row')].find(row => row.querySelector('span')?.textContent.trim() === 'Ранения')?.querySelector('strong')?.textContent.trim() || '' };
+  })()`);
+  check('Стойкость даёт +1 к сопротивлению урону, Высокая Болевая Устойчивость 1 игнорирует клетку при расчёте штрафа от ран; Амбидекстр и Редактор боли — в панели неавтоматизированных эффектов', rb2Qualities.soak === '4' && rb2Qualities.rows.some(row => row.target === 'soak' && row.source === 'Стойкость' && row.value === '1' && row.kind === 'quality') && rb2Qualities.rows.some(row => row.target === 'woundOffset' && row.source === 'Высокая Болевая Устойчивость' && row.value === '1') && rb2Qualities.manual.includes('Амбидекстр') && rb2Qualities.manual.includes('Нет штрафа за левую руку') && rb2Qualities.manual.includes('Редактор боли') && rb2Qualities.manual.includes('Игнорирует штрафы от ран'), JSON.stringify(rb2Qualities));
+
+  // 11) Incompatibility groups warn on import/change; compatible muscle
+  //     augmentation + toner must not be flagged.
+  await reloadToDemo();
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    const augment = (id, uid, rating) => { const item = SR_DATA.augments.find(entry => entry.id === id); return { ...item, uid, catalogId: id, rating, grade: 'standard', qty: 1, addons: [], wireless: true, note: '' }; };
+    ch.augments = [augment('cf-aug-071', 'rb2-inc-wired', 2), augment('cf-aug-290', 'rb2-inc-synaptic', 2)];
+    st.ui.activeTab = 'overview';
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview for incompatibility');
+  const rb2Conflict = await evaluate("document.querySelector('#mainContent .warning-box')?.textContent.replace(/\\s+/g, ' ').trim() || ''");
+  check('Wired Reflexes 2 + Synaptic Booster 2 получают предупреждение о несовместимости', rb2Conflict.includes('Несовместимые импланты') && rb2Conflict.includes('Вшитые рефлексы') && rb2Conflict.includes('Синаптический усилитель') && rb2Conflict.includes('несовместимы между собой'), rb2Conflict);
+  await evaluate(`(() => {
+    const st = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1'));
+    const ch = st.character;
+    const augment = (id, uid, rating) => { const item = SR_DATA.augments.find(entry => entry.id === id); return { ...item, uid, catalogId: id, rating, grade: 'standard', qty: 1, addons: [], wireless: true, note: '' }; };
+    ch.augments = [augment('cf-aug-221', 'rb2-ok-aug', 2), augment('cf-aug-222', 'rb2-ok-toner', 2)];
+    localStorage.setItem('shadowrun5-shadow-sheet-v1', JSON.stringify(st));
+    return true;
+  })()`);
+  await send('Page.reload');
+  await waitFor("!!document.querySelector('.hero h1')", 'overview for compatible muscles');
+  const rb2Compatible = await evaluate("document.querySelector('#mainContent .warning-box')?.textContent.replace(/\\s+/g, ' ').trim() || ''");
+  check('Совместимые Мускульная аугментация + Мышечный тоник не получают ложного предупреждения', !rb2Compatible.includes('Несовместимые импланты'), rb2Compatible);
+
+  // 12) Catalog fixes: Datajack price/Essence, fake SIN rating 1–6 and no
+  //     fragment names. The fake SIN can be added at rating 4 for 10 000 ¥.
+  await reloadToDemo();
+  const rb2Catalog = await evaluate(`(() => { const dj = SR_DATA.augments.find(item => item.id === 'cf-aug-005'); const sin = SR_DATA.gearMisc.find(item => item.name === 'Фальшивый ГРЕХ'); return { datajack: { cost: dj?.cost, essence: dj?.essence }, sin: { isRated: sin?.isRated, max: sin?.ratingMax, perRating: sin?.costPerRating, label: sin?.costLabel }, bad: SR_DATA.augments.filter(item => /^ность|^сти выше|^Каждое очко/.test(item.name)).map(item => item.name), augCount: SR_DATA.augments.length }; })()`);
+  check('Каталог: Датаджек 1 000 ¥ / 0,1, Фальшивый ГРЕХ 1–6 с ценой за рейтинг, обрывки имён удалены', rb2Catalog.datajack.cost === 1000 && rb2Catalog.datajack.essence === 0.1 && rb2Catalog.sin.isRated === true && rb2Catalog.sin.max === 6 && rb2Catalog.sin.perRating === 2500 && rb2Catalog.sin.label.includes('2 500') && rb2Catalog.bad.length === 0 && rb2Catalog.augCount === 481, JSON.stringify(rb2Catalog));
+  await click('#mainNav [data-nav="gear"]');
+  await waitFor("document.querySelector('.view-title')?.textContent === 'Снаряжение'", 'gear for fake SIN');
+  await click('.gear-tab[data-tab="matrix"]');
+  await sleep(100);
+  await click('[data-action="toggle-matrix-catalog"]');
+  await waitFor("!!document.getElementById('matrixResults')", 'matrix catalog for fake SIN');
+  await setValue('#matrixSearch', 'Фальшивый ГРЕХ');
+  await waitFor("[...document.querySelectorAll('#matrixResults .street-gear-result strong')].some(node => node.textContent.trim() === 'Фальшивый ГРЕХ')", 'fake SIN result');
+  const rb2SinRow = await evaluate(`(() => { const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Фальшивый ГРЕХ'); const select = row?.querySelector('[data-gear-rating]'); return { present: Boolean(row), options: select?.options.length || 0, rating: select?.value || '', price: row?.querySelector('.street-gear-result-meta strong')?.textContent.replace(/\\s+/g, ' ').trim() || '' }; })()`);
+  await evaluate(`(() => { const row = [...document.querySelectorAll('#matrixResults .street-gear-result')].find(item => item.querySelector('strong')?.textContent.trim() === 'Фальшивый ГРЕХ'); const select = row?.querySelector('[data-gear-rating]'); if (select) select.value = '4'; row?.querySelector('[data-action="add-inventory-item"]')?.click(); })()`);
+  await sleep(140);
+  const rb2SinAdded = await evaluate(`(() => { const c = JSON.parse(localStorage.getItem('shadowrun5-shadow-sheet-v1')).character; const entry = (c.inventory || []).find(item => item.name === 'Фальшивый ГРЕХ'); return { rating: entry?.rating, cost: entry?.cost }; })()`);
+  check('Фальшивый ГРЕХ добавляется из уличного каталога с рейтингом 1–6; рейтинг 4 стоит 10 000 ¥', rb2SinRow.present && rb2SinRow.options === 6 && rb2SinRow.price.includes('2 500') && rb2SinAdded.rating === 4 && rb2SinAdded.cost === 10000, JSON.stringify({ row: rb2SinRow, added: rb2SinAdded }));
+
   await reloadToDemo();
 
   // Desktop print to PDF from the overview
@@ -3671,7 +4166,7 @@ async function testFlow() {
     };
   })()`);
   const bonusRow = (target, source) => fixtureBonuses.rows.find(row => row.target === target && row.source === source);
-  check('Автобонусы покрывают атрибуты, броню, сопротивление урону, инициативные кубики, пределы, память, навыки и штраф от ран', fixtureBonuses.count === 16 && fixtureBonuses.agility === '7' && fixtureBonuses.strength === '4' && fixtureBonuses.reaction === '5' && fixtureBonuses.dodge === '11' && fixtureBonuses.soak === '22' && fixtureBonuses.initiative === '9 + 2к6' && fixtureBonuses.limits['Ментальный'] === '6' && fixtureBonuses.limits['Социальный'] === '9' && parseInt(fixtureBonuses.memory, 10) === 8 && fixtureBonuses.perception.pool === '11' && fixtureBonuses.assensing.pool === '10' && fixtureBonuses.stealth.pool === '15' && bonusRow('armor', 'Кожное покрытие')?.value === '3' && bonusRow('armor', 'Мистическая Броня')?.value === '2' && bonusRow('soak', 'Уплотнение костей')?.value === '2' && bonusRow('initiativeDice', 'Ускоренные рефлексы')?.value === '1' && bonusRow('mentalLimit', 'Мнемонический усилитель')?.value === '1' && bonusRow('memory', 'Мнемонический усилитель')?.value === '1' && bonusRow('socialLimit', 'Индивидуальные феромоны')?.value === '2' && bonusRow('socialLimit', 'Повышенный Потенциал')?.value === '1' && bonusRow('attr:strength', 'Усиленный Физический Атрибут')?.value === '1' && bonusRow('skillRating:Скрытность', 'Усиленная Эффективность')?.value === '2' && bonusRow('skill:Проницательность', 'Усиленная Проницательность')?.value === '2' && bonusRow('woundOffset', 'Сопротивление Боли')?.value === '1' && fixtureBonuses.soakNote.includes('Уплотнение костей +2к6') && fixtureBonuses.initiative.includes('2к6') && fixtureBonuses.foot.includes('Итоговый штраф от ран: 0') && fixtureBonuses.stealth.detail.includes('рейтинг 8') && fixtureBonuses.stealth.note.includes('Рейтинг усилен: Усиленная Эффективность +2.') && fixtureBonuses.memoryDetail.includes('Мнемонический усилитель +1к6'), JSON.stringify(fixtureBonuses));
+  check('Автобонусы покрывают атрибуты, броню, сопротивление урону, инициативные кубики, пределы, память, навыки и штраф от ран', fixtureBonuses.count === 19 && fixtureBonuses.agility === '7' && fixtureBonuses.strength === '4' && fixtureBonuses.reaction === '5' && fixtureBonuses.dodge === '11' && fixtureBonuses.soak === '22' && fixtureBonuses.initiative === '9 + 2к6' && fixtureBonuses.limits['Ментальный'] === '6' && fixtureBonuses.limits['Социальный'] === '9' && parseInt(fixtureBonuses.memory, 10) === 8 && fixtureBonuses.perception.pool === '11' && fixtureBonuses.assensing.pool === '10' && fixtureBonuses.stealth.pool === '15' && bonusRow('armor', 'Кожное покрытие')?.value === '3' && bonusRow('armor', 'Мистическая Броня')?.value === '2' && bonusRow('soak', 'Уплотнение костей')?.value === '2' && bonusRow('initiativeDice', 'Ускоренные рефлексы')?.value === '1' && bonusRow('mentalLimit', 'Мнемонический усилитель')?.value === '1' && bonusRow('memory', 'Мнемонический усилитель')?.value === '1' && bonusRow('socialLimit', 'Индивидуальные феромоны')?.value === '2' && bonusRow('socialLimit', 'Повышенный Потенциал')?.value === '1' && bonusRow('attr:strength', 'Усиленный Физический Атрибут')?.value === '1' && bonusRow('skillRating:Скрытность', 'Усиленная Эффективность')?.value === '2' && bonusRow('skill:Проницательность', 'Усиленная Проницательность')?.value === '2' && bonusRow('woundOffset', 'Сопротивление Боли')?.value === '1' && fixtureBonuses.soakNote.includes('Уплотнение костей +2к6') && fixtureBonuses.initiative.includes('2к6') && fixtureBonuses.foot.includes('Итоговый штраф от ран: 0') && fixtureBonuses.stealth.detail.includes('рейтинг 8') && fixtureBonuses.stealth.note.includes('Рейтинг усилен: Усиленная Эффективность +2.') && fixtureBonuses.memoryDetail.includes('Мнемонический усилитель +1к6'), JSON.stringify(fixtureBonuses));
   check('Выбор целей для сил адепта сохраняется и подставляет нужные цели бонусов', selectedAttrTarget === 'attr:strength' && selectedSkillTarget === 'skillRating:Скрытность' && selectedLimitTarget === 'socialLimit' && fixtureBonuses.stored.join(',') === ['attr:strength', 'socialLimit', 'skillRating:Скрытность'].sort().join(','), JSON.stringify({ selectedAttrTarget, selectedSkillTarget, selectedLimitTarget, stored: fixtureBonuses.stored }));
   await evaluate("if (!document.getElementById('overviewBonuses')?.open) document.querySelector('#overviewBonuses > summary')?.click()");
   await sleep(160);
@@ -3863,7 +4358,7 @@ async function testFlow() {
   await click('[data-action="finish-creation"]');
   await waitFor("!!document.getElementById('finishCreationTitle')", 'finish creation confirmation');
   const finishModal = await evaluate(`(() => { const modal = document.getElementById('modalRoot'); return { title: modal?.querySelector('h2')?.textContent.trim() || '', text: modal?.textContent.replace(/\\s+/g, ' ').trim() || '', buttons: [...modal.querySelectorAll('.modal-footer button')].map(node => node.textContent.replace(/\\s+/g, ' ').trim()) }; })()`);
-  check('Перед завершением показывается подтверждение с итогом и предупреждением о замене стартовых значений', finishModal.title === 'Завершить создание?' && finishModal.text.includes('Старт игры') && finishModal.text.includes('Карма на старте') && finishModal.text.includes('Текущие значения Кармы и нюйенов будут заменены') && finishModal.buttons.includes('Завершить создание') && finishModal.buttons.includes('Отмена'), JSON.stringify(finishModal));
+  check('Перед завершением показывается подтверждение с итогом и предупреждением о сохранении журнала и пересчёте стартового запаса', finishModal.title === 'Завершить создание?' && finishModal.text.includes('Старт игры') && finishModal.text.includes('Карма на старте') && finishModal.text.includes('Ручные записи журнала Кармы сохранятся') && finishModal.buttons.includes('Завершить создание') && finishModal.buttons.includes('Отмена'), JSON.stringify(finishModal));
   await click('[data-action="confirm-finish-creation"]');
   await waitFor("!!document.querySelector('.hero h1') && document.body.classList.contains('is-play-mode')", 'finish creation applied');
   const finishAfter = await evaluate(`(() => {
@@ -3925,18 +4420,18 @@ async function testFlow() {
     return true;
   })()`);
   const updaterCurrent = await evaluate(`(async () => {
-    window.__updaterMockRelease.tag_name = 'v1.32';
+    window.__updaterMockRelease.tag_name = 'v1.33';
     const state = await window.SR5Updater.check({ manual: true });
     return { status: state.status, version: state.version, currentVersion: window.SR5Updater.version, banner: Boolean(document.getElementById('updateBanner')), sidebar: document.getElementById('updateCheckText')?.textContent || '', lastToast: document.querySelector('.toast:last-child')?.textContent || '' };
   })()`);
-  check('Проверка обновлений считает текущую 1.32 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.32' && updaterCurrent.currentVersion === '1.32' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.32'), JSON.stringify(updaterCurrent));
+  check('Проверка обновлений считает текущую 1.33 актуальной, не показывает баннер и сообщает об этом только при ручной проверке', updaterCurrent.status === 'idle' && updaterCurrent.version === '1.33' && updaterCurrent.currentVersion === '1.33' && !updaterCurrent.banner && updaterCurrent.sidebar === 'Проверить обновления' && updaterCurrent.lastToast.includes('актуальная версия 1.33'), JSON.stringify(updaterCurrent));
   const updaterAvailable = await evaluate(`(async () => {
     window.__updaterMockRelease.tag_name = 'v1.99';
     const state = await window.SR5Updater.check({ manual: true });
     const banner = document.getElementById('updateBanner');
     return { status: state.status, releaseVersion: state.version, currentVersion: window.SR5Updater.version, title: banner?.querySelector('.update-banner-copy strong')?.textContent || '', summary: banner?.querySelector('.update-banner-copy p')?.textContent || '', actions: [...(banner?.querySelectorAll('.update-banner-actions button') || [])].map(button => button.textContent.trim()), sidebar: document.getElementById('updateCheckText')?.textContent || '', assets: state.release?.assets?.length || 0, bannerAtTop: Boolean(banner?.parentElement?.classList.contains('view')) };
   })()`);
-  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.32' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
+  check('Ручная проверка GitHub Releases показывает баннер о версии 1.99 с описанием и кнопками «Скачать и обновить»/«Позже»', updaterAvailable.status === 'available' && updaterAvailable.releaseVersion === '1.99' && updaterAvailable.currentVersion === '1.33' && updaterAvailable.title === 'Доступна версия 1.99' && updaterAvailable.summary === 'Что нового Проверка обновлений из GitHub. Безопасная загрузка EXE.' && JSON.stringify(updaterAvailable.actions) === JSON.stringify(['Скачать и обновить', 'Позже']) && updaterAvailable.sidebar === 'Доступно обновление 1.99' && updaterAvailable.assets === 3 && updaterAvailable.bannerAtTop, JSON.stringify(updaterAvailable));
   await evaluate("document.getElementById('mainContent').scrollTop = 0; document.getElementById('updateBanner')?.scrollIntoView({ block: 'start' })");
   await sleep(160);
   await screenshot('103-github-update-banner.png');
